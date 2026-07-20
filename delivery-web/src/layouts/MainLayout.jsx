@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useProducts } from "../context/ProductsContext";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { ThemeToggle } from "../context/ThemeContext";
 import SiteFooter from "../components/SiteFooter";
 
 function cx(...classes) {
@@ -142,7 +143,7 @@ const MainLayout = () => {
 
   return (
     <div className="flex min-h-[100dvh] flex-col bg-gray-50 dark:bg-gray-900 overflow-x-hidden">
-      <header className="sticky top-0 z-20 border-b border-gray-200/70 dark:border-gray-800 bg-white/90 dark:bg-gray-900/85 backdrop-blur pt-safe">
+      <header className="sticky top-0 z-20 border-b border-gray-200/70 dark:border-gray-800 bg-white/90 dark:bg-gray-900/90 backdrop-blur pt-safe">
         <div className="mx-auto max-w-7xl px-3 sm:px-6 py-3 sm:py-4">
           {/* Mobile / small tablet */}
           <div className="lg:hidden space-y-3">
@@ -155,7 +156,10 @@ const MainLayout = () => {
                 <Truck className="h-6 w-6 shrink-0 text-brand-600 dark:text-brand-500" />
                 <span className="truncate font-extrabold tracking-tight text-base sm:text-lg">SpeedyDelivery</span>
               </Link>
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">{authCluster}</div>
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <ThemeToggle />
+                {authCluster}
+              </div>
             </div>
 
             <SearchField
@@ -200,6 +204,7 @@ const MainLayout = () => {
               <NavLink to="/" label="Menu" match="exact" />
               <NavLink to="/orders" label="Orders" />
               <div className="flex items-center gap-3 pl-2 border-l border-gray-200 dark:border-gray-700">
+                <ThemeToggle />
                 {authCluster}
               </div>
             </nav>

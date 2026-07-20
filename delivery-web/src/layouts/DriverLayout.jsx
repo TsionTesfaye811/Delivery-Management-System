@@ -1,6 +1,7 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { ClipboardList, LogOut, Truck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { ThemeToggle } from "../context/ThemeContext";
 
 function cx(...classes) {
   return classes.filter(Boolean).join(" ");
@@ -58,6 +59,7 @@ export default function DriverLayout() {
                 <ClipboardList className="h-4 w-4 text-brand-600 dark:text-brand-400 shrink-0" />
                 <span className="truncate">{user?.name ? user.name : "Driver"}</span>
               </div>
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={logout}

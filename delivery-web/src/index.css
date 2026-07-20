@@ -3,6 +3,26 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --brand-500: #f97316;
+    --brand-600: #ea580c;
+    --sd-bg: #f8fafc;
+    --sd-surface: #ffffff;
+    --sd-elevated: #ffffff;
+    --sd-border: #e5e7eb;
+    --sd-text: #111827;
+    --sd-muted: #6b7280;
+  }
+
+  html.dark {
+    --sd-bg: #111827;
+    --sd-surface: #1f2937;
+    --sd-elevated: #374151;
+    --sd-border: #374151;
+    --sd-text: #f9fafb;
+    --sd-muted: #9ca3af;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -10,7 +30,7 @@
   }
 
   body {
-    @apply overflow-x-hidden antialiased;
+    @apply overflow-x-hidden antialiased bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-50;
     min-height: 100dvh;
   }
 }

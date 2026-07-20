@@ -52,49 +52,12 @@ export function findOrderForUser(user, orderId) {
   return listOrdersForUser(user).find((o) => String(o.id) === id) ?? null;
 }
 
-/** Labels align with backend ENUM — pending = admin queue; accepted+ = driver may be involved */
-export const ORDER_STATUS_LABELS = {
-  pending: "Awaiting dispatch",
-  accepted: "Driver assigned",
-  preparing: "Preparing",
-  delivering: "Out for delivery",
-  completed: "Delivered",
-  cancelled: "Cancelled",
-};
-
-/** Timeline steps (order matters). Maps to status progression. */
-export const TRACKING_STEPS = [
-  {
-    key: "pending",
-    title: "Order received",
-    description: "Our team has your order; a driver will be assigned next",
-  },
-  {
-    key: "accepted",
-    title: "Driver assigned",
-    description: "A driver is on your order — kitchen prep or pickup continues",
-  },
-  {
-    key: "delivering",
-    title: "On the way",
-    description: "Driver is heading to your address",
-  },
-  {
-    key: "completed",
-    title: "Delivered",
-    description: "Handed off — enjoy your meal",
-  },
-];
-
-/** Active / furthest timeline step (0–3). Used with TRACKING_STEPS. */
-export function getTrackingStepIndex(status) {
-  const s = String(status || "");
-  if (s === "cancelled") return -1;
-  if (s === "completed") return 3;
-  if (s === "delivering") return 2;
-  if (s === "accepted" || s === "preparing") return 1;
-  return 0;
-}
+export {
+  ORDER_STATUS_LABELS,
+  TRACKING_STEPS,
+  getTrackingStepIndex,
+  formatOrderStatus,
+} from "./statusLabels.js";
 
 /** Per-step visual state for the stepper */
 export function getStepVisualState(stepIndex, activeIndex, orderStatus) {
@@ -103,8 +66,4 @@ export function getStepVisualState(stepIndex, activeIndex, orderStatus) {
   if (stepIndex < activeIndex) return "done";
   if (stepIndex === activeIndex) return "current";
   return "upcoming";
-}
-
-export function formatOrderStatus(status) {
-  return ORDER_STATUS_LABELS[status] || status || "Unknown";
 }

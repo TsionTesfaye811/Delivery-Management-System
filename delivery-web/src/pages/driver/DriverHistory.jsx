@@ -3,6 +3,7 @@ import { ClipboardCheck, MapPin, Package, RefreshCw, Trash2, Truck, User, Utensi
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { formatDeliveryStatus, formatOrderStatus } from "../../lib/statusLabels";
 
 function formatPrice(value) {
   const n = Number(value);
@@ -19,25 +20,11 @@ function formatWhen(iso) {
 }
 
 function orderStatusLabel(s) {
-  const map = {
-    pending: "Pending",
-    accepted: "Accepted",
-    preparing: "Preparing",
-    delivering: "Delivering",
-    completed: "Completed",
-    cancelled: "Cancelled",
-  };
-  return map[s] || s;
+  return formatOrderStatus(s);
 }
 
 function deliveryStatusLabel(s) {
-  const map = {
-    assigned: "Assigned",
-    picked_up: "Picked up",
-    in_transit: "On the way",
-    delivered: "Delivered",
-  };
-  return map[s] || s;
+  return formatDeliveryStatus(s);
 }
 
 

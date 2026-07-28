@@ -38,6 +38,10 @@ async function adminUploadImage(file, token) {
 export const api = {
   register: (payload) => request("/api/auth/register", { method: "POST", body: payload }),
   login: (payload) => request("/api/auth/login", { method: "POST", body: payload }),
+  forgotPassword: (payload) =>
+    request("/api/auth/forgot-password", { method: "POST", body: payload }),
+  resetPassword: (payload) =>
+    request("/api/auth/reset-password", { method: "POST", body: payload }),
   getProducts: () => request("/api/products"),
   getProduct: (id) => request(`/api/products/${id}`),
   /** Venues with nested categories and products (menu for home page). */
@@ -81,6 +85,8 @@ export const api = {
     const q = role ? `?role=${encodeURIComponent(role)}` : "";
     return request(`/api/admin/users${q}`, { token });
   },
+  adminCreateUser: (body, token) =>
+    request("/api/admin/users", { method: "POST", body, token }),
   adminUpdateUser: (id, body, token) =>
     request(`/api/admin/users/${id}`, { method: "PATCH", body, token }),
   adminDeleteUser: (id, token) => request(`/api/admin/users/${id}`, { method: "DELETE", token }),

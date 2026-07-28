@@ -7,6 +7,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  TouchableOpacity,
 } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -19,6 +20,7 @@ import { BrandMark } from '@/components/ui/BrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { brand } from '@/constants/brand';
 import { href } from '@/lib/href';
+import { takePendingRoute } from '@/lib/pendingRoute';
 
 function routeForRole(role: string) {
   if (role === 'driver') return '/(driver)/(tabs)/assigned';
@@ -49,7 +51,12 @@ export default function LoginScreen() {
         return;
       }
       setAuth(data.token, data.user);
-      router.replace(href(routeForRole(data.user.role)));
+      const pending = await takePendingRoute();
+      if (pending && data.user.role === 'customer') {
+        router.replace(href(pending));
+      } else {
+        router.replace(href(routeForRole(data.user.role)));
+      }
     } catch (err: any) {
       setError(err.message || 'Login failed');
     } finally {
@@ -96,6 +103,13 @@ export default function LoginScreen() {
             onChangeText={setPassword}
           />
 
+          <TouchableOpacity
+            onPress={() => router.push(href('/(auth)/forgot-password'))}
+            style={{ alignSelf: 'flex-end', marginTop: 8 }}
+          >
+            <Text style={{ color: c.primaryDark, fontWeight: '700', fontSize: 13 }}>Forgot password?</Text>
+          </TouchableOpacity>
+
           <PrimaryButton title="Sign in" onPress={handleLogin} loading={loading} style={{ marginTop: 20 }} />
 
           <Text style={[styles.footer, { color: c.textMuted }]}>
@@ -119,17 +133,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 8,
   },
-  container: { padding: 24, paddingTop: 20 },
-  title: { fontSize: 30, fontWeight: '900', letterSpacing: -0.5 },
-  subtitle: { marginTop: 6, fontSize: 15, marginBottom: 24 },
-  label: { fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 12 },
+  container: { padding: 24, paddingTop: 16, paddingBottom: 48 },
+  title: { fontSize: 28, fontWeight: '900', letterSpacing: -0.4 },
+  subtitle: { marginTop: 6, marginBottom: 20, fontSize: 15 },
+  label: { fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 10 },
   input: {
-    height: 52,
+    minHeight: 50,
     borderRadius: brand.radii.md,
     borderWidth: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     fontSize: 16,
   },
   errorBox: { borderRadius: 12, padding: 12, marginBottom: 8 },
-  footer: { marginTop: 28, textAlign: 'center', fontSize: 14 },
+  footer: { marginTop: 24, textAlign: 'center', fontSize: 14 },
 });

@@ -3,12 +3,14 @@ import { Mail, Lock, ArrowRight, Shield } from "lucide-react";
 import { useState, useEffect } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { firstError, validateEmail } from "../../lib/validation";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
   const navigate = useNavigate();
   const { setAuth } = useAuth();
   const [searchParams] = useSearchParams();
@@ -18,6 +20,15 @@ export default function AdminLogin() {
   useEffect(() => {
     document.title = "Admin sign in · SpeedyDelivery";
   }, []);
+
+  function validateForm() {
+    const nextErrors = {
+      email: validateEmail(email),
+      password: !String(password || "") ? "Password is required." : "",
+    };
+    setFieldErrors(nextErrors);
+    return firstError([nextErrors.email, nextErrors.password]);
+  }
 
   return (
     <div className="w-full">
@@ -47,9 +58,10 @@ export default function AdminLogin() {
           onSubmit={async (e) => {
             e.preventDefault();
             setError("");
+            if (validateForm()) return;
             setLoading(true);
             try {
-              const data = await api.login({ email, password });
+              const data = await api.login({ email: email.trim(), password });
               if (data?.user?.role !== "admin") {
                 throw new Error("This account is not an admin account.");
               }
@@ -73,11 +85,19 @@ export default function AdminLogin() {
                 className="block w-full rounded-xl border border-gray-300 bg-white py-3 pl-10 pr-3 text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                 placeholder="admin@example.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (fieldErrors.email) {
+                    setFieldErrors((prev) => ({ ...prev, email: validateEmail(e.target.value) }));
+                  }
+                }}
                 autoComplete="email"
                 required
               />
             </div>
+            {fieldErrors.email ? (
+              <p className="mt-1.5 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.email}</p>
+            ) : null}
           </div>
 
           <div>
@@ -91,11 +111,22 @@ export default function AdminLogin() {
                 className="block w-full rounded-xl border border-gray-300 bg-white py-3 pl-10 pr-3 text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                 placeholder="••••••••"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (fieldErrors.password) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      password: !e.target.value ? "Password is required." : "",
+                    }));
+                  }
+                }}
                 autoComplete="current-password"
                 required
               />
             </div>
+            {fieldErrors.password ? (
+              <p className="mt-1.5 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.password}</p>
+            ) : null}
           </div>
 
           {error ? (

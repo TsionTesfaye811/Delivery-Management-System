@@ -1,6 +1,7 @@
 import express from "express";
 import db from "../config/db.js";
 import { requireAuth } from "../middleware/requireAuth.js";
+import { validateName, validatePhone, validateRequiredText } from "../lib/validation.js";
 
 const router = express.Router();
 
@@ -189,6 +190,15 @@ router.post("/", requireAuth, async (req, res) => {
 
   if (!fullName || !phone || !address) {
     return res.status(400).json({ message: "fullName, phone, address are required" });
+  }
+  const nameErr = validateName(fullName);
+  if (nameErr) return res.status(400).json({ message: nameErr });
+  const phoneErr = validatePhone(phone);
+  if (phoneErr) return res.status(400).json({ message: phoneErr });
+  const addressErr = validateRequiredText(address, "Address", { min: 5, max: 500 });
+  if (addressErr) return res.status(400).json({ message: addressErr });
+  if (String(notes || "").length > 500) {
+    return res.status(400).json({ message: "Notes must be 500 characters or less." });
   }
   if (items.length === 0) {
     return res.status(400).json({ message: "items must not be empty" });

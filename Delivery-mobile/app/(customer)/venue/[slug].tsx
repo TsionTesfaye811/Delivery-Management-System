@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,15 +12,20 @@ import { useLocalSearchParams, useRouter, useFocusEffect, Stack } from 'expo-rou
 import { StatusBar } from 'expo-status-bar';
 import { api } from '@/lib/api';
 import { useCart } from '@/context/CartContext';
+import { useColors, useTheme } from '@/context/ThemeContext';
 import { ProductCard } from '@/components/ui/Cards';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { brand } from '@/constants/brand';
 import { href } from '@/lib/href';
+import { mediaUrl } from '@/lib/mediaUrl';
 
 export default function VenueScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
   const { addToCart } = useCart();
+  const c = useColors();
+  const { resolved } = useTheme();
+  const scrollRef = useRef<ScrollView>(null);
   const [venue, setVenue] = useState<any>(null);
   const [products, setProducts] = useState<any[]>([]);
   const [category, setCategory] = useState<string>('All');
@@ -59,7 +64,9 @@ export default function VenueScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      setCategory('All');
       load();
+      requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: 0, animated: false }));
     }, [load])
   );
 
@@ -76,34 +83,55 @@ export default function VenueScreen() {
     return products.filter((p) => p.category === category);
   }, [products, category]);
 
+  const hero = mediaUrl(venue?.image_url);
+
   return (
-    <View style={styles.safe}>
-      <Stack.Screen options={{ title: venue?.name || 'Menu' }} />
-      <StatusBar style="dark" />
+    <View style={[styles.safe, { backgroundColor: c.bg }]}>
+      <Stack.Screen
+        options={{
+          title: venue?.name || 'Menu',
+          headerStyle: { backgroundColor: c.surface },
+          headerTintColor: c.text,
+        }}
+      />
+      <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
       {loading ? (
-        <ActivityIndicator color={brand.colors.primary} style={{ marginTop: 40 }} />
+        <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} />
       ) : error ? (
         <EmptyState title="Couldn’t load place" subtitle={error} actionLabel="Retry" onAction={load} />
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
-          {venue?.image_url ? (
-            <Image source={{ uri: venue.image_url }} style={styles.hero} />
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.content}>
+          {hero ? (
+            <Image source={{ uri: hero }} style={styles.hero} />
           ) : (
-            <View style={[styles.hero, styles.heroFallback]} />
+            <View style={[styles.hero, { backgroundColor: c.primarySoft }]} />
           )}
-          <Text style={styles.name}>{venue?.name}</Text>
-          {venue?.description ? <Text style={styles.desc}>{venue.description}</Text> : null}
+          <Text style={[styles.name, { color: c.text }]}>{venue?.name}</Text>
+          {venue?.description ? (
+            <Text style={[styles.desc, { color: c.textMuted }]}>{venue.description}</Text>
+          ) : null}
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chips}>
-            {categories.map((c) => (
-              <TouchableOpacity
-                key={c}
-                style={[styles.chip, category === c && styles.chipActive]}
-                onPress={() => setCategory(c)}
-              >
-                <Text style={[styles.chipText, category === c && styles.chipTextActive]}>{c}</Text>
-              </TouchableOpacity>
-            ))}
+            {categories.map((cat) => {
+              const active = category === cat;
+              return (
+                <TouchableOpacity
+                  key={cat}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? c.primary : c.surface,
+                      borderColor: active ? c.primary : c.border,
+                    },
+                  ]}
+                  onPress={() => setCategory(cat)}
+                >
+                  <Text style={{ fontWeight: '700', color: active ? '#fff' : c.textMuted, fontSize: 13 }}>
+                    {cat}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
 
           {filtered.length === 0 ? (
@@ -125,23 +153,17 @@ export default function VenueScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: brand.colors.bg },
+  safe: { flex: 1 },
   content: { padding: 20, paddingBottom: 40 },
   hero: { width: '100%', height: 180, borderRadius: brand.radii.lg, marginBottom: 14 },
-  heroFallback: { backgroundColor: brand.colors.primarySoft },
-  name: { fontSize: 24, fontWeight: '900', color: brand.colors.text },
-  desc: { marginTop: 6, color: brand.colors.textMuted, lineHeight: 20, marginBottom: 8 },
+  name: { fontSize: 24, fontWeight: '900' },
+  desc: { marginTop: 6, lineHeight: 20, marginBottom: 8 },
   chips: { marginVertical: 12 },
   chip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: brand.colors.surface,
     borderWidth: 1,
-    borderColor: brand.colors.border,
     marginRight: 8,
   },
-  chipActive: { backgroundColor: brand.colors.primary, borderColor: brand.colors.primary },
-  chipText: { fontWeight: '700', color: brand.colors.textMuted, fontSize: 13 },
-  chipTextActive: { color: '#fff' },
 });

@@ -102,10 +102,26 @@ export const orderStatusLabel: Record<string, string> = {
 };
 
 export const trackingSteps = [
-  { key: 'pending', label: 'Order received' },
-  { key: 'accepted', label: 'Driver assigned' },
-  { key: 'delivering', label: 'On the way' },
-  { key: 'completed', label: 'Delivered' },
+  {
+    key: 'pending',
+    label: 'Order received',
+    description: 'Our team has your order; a driver will be assigned next',
+  },
+  {
+    key: 'accepted',
+    label: 'Driver assigned',
+    description: 'A driver is on your order — kitchen prep or pickup continues',
+  },
+  {
+    key: 'delivering',
+    label: 'On the way',
+    description: 'Driver is heading to your address',
+  },
+  {
+    key: 'completed',
+    label: 'Delivered',
+    description: 'Handed off — enjoy your meal',
+  },
 ] as const;
 
 export function orderStatusColor(
@@ -136,8 +152,33 @@ export function formatEtb(amount: number | string | null | undefined) {
   return `${Math.round(n).toLocaleString()} ETB`;
 }
 
-export function productImageUrl(url?: string | null) {
-  if (!url) return null;
-  if (url.startsWith('http')) return url;
-  return url;
+export function parseProductTags(product: { tags?: unknown }): string[] {
+  const raw = product?.tags;
+  if (Array.isArray(raw)) return raw.map((t) => String(t).toLowerCase().trim()).filter(Boolean);
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((t) => String(t).toLowerCase().trim()).filter(Boolean);
+      }
+      return raw
+        .split(',')
+        .map((t) => t.toLowerCase().trim())
+        .filter(Boolean);
+    } catch {
+      return raw
+        .split(',')
+        .map((t) => t.toLowerCase().trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
+export function productHasPopularTag(product: { tags?: unknown }) {
+  return parseProductTags(product).includes('popular');
+}
+
+export function productHasHotTag(product: { tags?: unknown }) {
+  return parseProductTags(product).includes('hot');
 }

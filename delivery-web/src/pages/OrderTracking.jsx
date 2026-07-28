@@ -212,8 +212,8 @@ export default function OrderTracking() {
 
       {!cancelled && order.status === "pending" ? (
         <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-950 dark:text-amber-100">
-          <span className="font-extrabold">Waiting for dispatch.</span> Your order is with our team — it does not go
-          to a driver until an administrator assigns one. Refresh this page to see updates.
+          <span className="font-extrabold">Waiting for dispatch.</span> Your order is with our team — a driver is
+          assigned only after we confirm it. This page updates automatically.
         </div>
       ) : null}
 

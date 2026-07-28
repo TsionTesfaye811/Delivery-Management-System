@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TextInput,
-  TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
@@ -11,7 +10,6 @@ import {
 } from 'react-native';
 import { Link, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -19,34 +17,41 @@ import { useColors, useTheme } from '@/context/ThemeContext';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
-import { TruckIcon } from '@/components/ui/TruckIcon';
 import { brand } from '@/constants/brand';
 import { href } from '@/lib/href';
-
-function routeForRole(role: string) {
-  if (role === 'driver') return '/(driver)/(tabs)/assigned';
-  return '/(customer)/(tabs)/home';
-}
+import { takePendingRoute } from '@/lib/pendingRoute';
+import {
+  firstError,
+  validateEmail,
+  validateName,
+  validatePassword,
+  validatePasswordConfirm,
+} from '@/lib/validation';
 
 export default function RegisterScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'customer' | 'driver'>('customer');
+  const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const router = useRouter();
   const { setAuth } = useAuth();
   const c = useColors();
   const { resolved } = useTheme();
 
   const handleRegister = async () => {
-    if (!name || !email || !password) {
-      setError('Name, email, and password are required.');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    const next = {
+      name: validateName(name),
+      email: validateEmail(email),
+      password: validatePassword(password),
+      confirm: validatePasswordConfirm(password, confirm),
+    };
+    setFieldErrors(next);
+    const msg = firstError(Object.values(next));
+    if (msg) {
+      setError(msg);
       return;
     }
     setError('');
@@ -56,16 +61,34 @@ export default function RegisterScreen() {
         name: name.trim(),
         email: email.trim(),
         password,
-        role,
+        role: 'customer',
       });
+      if (data.user?.role === 'admin') {
+        setError('Admin accounts use the web console.');
+        return;
+      }
       setAuth(data.token, data.user);
-      router.replace(href(routeForRole(data.user.role)));
+      if (data.user?.role === 'driver') {
+        router.replace(href('/(driver)/(tabs)/assigned'));
+        return;
+      }
+      const pending = await takePendingRoute();
+      router.replace(href(pending || '/(customer)/(tabs)/home'));
     } catch (err: any) {
       setError(err.message || 'Registration failed');
     } finally {
       setLoading(false);
     }
   };
+
+  const input = (key: string) => [
+    styles.input,
+    {
+      backgroundColor: c.surface,
+      borderColor: fieldErrors[key] ? c.danger : c.border,
+      color: c.text,
+    },
+  ];
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: c.bg }]}>
@@ -77,7 +100,9 @@ export default function RegisterScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <Text style={[styles.title, { color: c.text }]}>Create account</Text>
-          <Text style={[styles.subtitle, { color: c.textMuted }]}>Order food or start delivering</Text>
+          <Text style={[styles.subtitle, { color: c.textMuted }]}>
+            Sign up as a customer to order food. Drivers are added by an admin.
+          </Text>
 
           {error ? (
             <View style={[styles.errorBox, { backgroundColor: c.dangerSoft }]}>
@@ -85,51 +110,21 @@ export default function RegisterScreen() {
             </View>
           ) : null}
 
-          <Text style={[styles.label, { color: c.text }]}>I am a…</Text>
-          <View style={styles.roleRow}>
-            {(['customer', 'driver'] as const).map((r) => {
-              const active = role === r;
-              return (
-                <TouchableOpacity
-                  key={r}
-                  style={[
-                    styles.roleChip,
-                    {
-                      backgroundColor: active ? c.primary : c.surface,
-                      borderColor: active ? c.primary : c.border,
-                    },
-                  ]}
-                  onPress={() => setRole(r)}
-                >
-                  {r === 'customer' ? (
-                    <Ionicons
-                      name="bag-handle-outline"
-                      size={18}
-                      color={active ? '#fff' : c.textMuted}
-                    />
-                  ) : (
-                    <TruckIcon size={18} color={active ? '#fff' : c.textMuted} strokeWidth={1.75} />
-                  )}
-                  <Text style={{ fontWeight: '700', color: active ? '#fff' : c.textMuted }}>
-                    {r === 'customer' ? 'Customer' : 'Driver'}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
           <Text style={[styles.label, { color: c.text }]}>Full name</Text>
           <TextInput
-            style={[styles.input, { backgroundColor: c.surface, borderColor: c.border, color: c.text }]}
+            style={input('name')}
             placeholder="Your name"
             placeholderTextColor={c.textSoft}
             value={name}
             onChangeText={setName}
           />
+          {fieldErrors.name ? (
+            <Text style={[styles.fieldErr, { color: c.danger }]}>{fieldErrors.name}</Text>
+          ) : null}
 
           <Text style={[styles.label, { color: c.text }]}>Email</Text>
           <TextInput
-            style={[styles.input, { backgroundColor: c.surface, borderColor: c.border, color: c.text }]}
+            style={input('email')}
             placeholder="you@example.com"
             placeholderTextColor={c.textSoft}
             autoCapitalize="none"
@@ -137,16 +132,35 @@ export default function RegisterScreen() {
             value={email}
             onChangeText={setEmail}
           />
+          {fieldErrors.email ? (
+            <Text style={[styles.fieldErr, { color: c.danger }]}>{fieldErrors.email}</Text>
+          ) : null}
 
           <Text style={[styles.label, { color: c.text }]}>Password</Text>
           <TextInput
-            style={[styles.input, { backgroundColor: c.surface, borderColor: c.border, color: c.text }]}
+            style={input('password')}
             placeholder="At least 6 characters"
             placeholderTextColor={c.textSoft}
             secureTextEntry
             value={password}
             onChangeText={setPassword}
           />
+          {fieldErrors.password ? (
+            <Text style={[styles.fieldErr, { color: c.danger }]}>{fieldErrors.password}</Text>
+          ) : null}
+
+          <Text style={[styles.label, { color: c.text }]}>Confirm password</Text>
+          <TextInput
+            style={input('confirm')}
+            placeholder="Repeat password"
+            placeholderTextColor={c.textSoft}
+            secureTextEntry
+            value={confirm}
+            onChangeText={setConfirm}
+          />
+          {fieldErrors.confirm ? (
+            <Text style={[styles.fieldErr, { color: c.danger }]}>{fieldErrors.confirm}</Text>
+          ) : null}
 
           <PrimaryButton
             title="Create account"
@@ -177,27 +191,17 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   container: { padding: 24, paddingTop: 16, paddingBottom: 48 },
-  title: { fontSize: 30, fontWeight: '900', letterSpacing: -0.5 },
-  subtitle: { marginTop: 6, fontSize: 15, marginBottom: 20 },
-  label: { fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 12 },
+  title: { fontSize: 28, fontWeight: '900', letterSpacing: -0.4 },
+  subtitle: { marginTop: 6, marginBottom: 20, fontSize: 15, lineHeight: 22 },
+  label: { fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 10 },
   input: {
-    height: 52,
+    minHeight: 50,
     borderRadius: brand.radii.md,
     borderWidth: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     fontSize: 16,
   },
-  roleRow: { flexDirection: 'row', gap: 10 },
-  roleChip: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
+  fieldErr: { marginTop: 6, fontSize: 12, fontWeight: '600' },
   errorBox: { borderRadius: 12, padding: 12, marginBottom: 8 },
-  footer: { marginTop: 28, textAlign: 'center', fontSize: 14 },
+  footer: { marginTop: 24, textAlign: 'center', fontSize: 14 },
 });

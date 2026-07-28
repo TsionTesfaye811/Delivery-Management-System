@@ -19,21 +19,41 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { TruckIcon } from '@/components/ui/TruckIcon';
-import { brand, formatEtb } from '@/constants/brand';
+import { useColors, useTheme } from '@/context/ThemeContext';
+import { brand, formatEtb, orderStatusLabel, deliveryStatusLabel } from '@/constants/brand';
 import { href } from '@/lib/href';
+
+function formatWhen(iso?: string | null) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString(undefined, { timeStyle: 'short', dateStyle: 'medium' });
+  } catch {
+    return String(iso);
+  }
+}
 
 export default function AssignedScreen() {
   const router = useRouter();
+  const c = useColors();
+  const { resolved } = useTheme();
   const [orders, setOrders] = useState<any[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     try {
+      setError('');
       const data = await api.driverGetAvailableOrders();
       setOrders(data.orders || []);
-    } catch {
+    } catch (e: any) {
+      const msg = e?.message || 'Failed to load orders';
+      setError(
+        /403|Driver access/i.test(msg)
+          ? 'Driver access required. Sign in with a driver account.'
+          : msg
+      );
       setOrders([]);
     } finally {
       setLoading(false);
@@ -56,59 +76,84 @@ export default function AssignedScreen() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return orders;
-    return orders.filter(
-      (o) =>
+    return orders.filter((o) => {
+      const statusLabel = orderStatusLabel[o.status] || o.status || '';
+      const delLabel = deliveryStatusLabel[o.deliveryStatus] || o.deliveryStatus || '';
+      return (
         String(o.id).includes(q) ||
-        o.customerName?.toLowerCase().includes(q) ||
-        o.dropoff?.toLowerCase().includes(q) ||
-        o.pickup?.toLowerCase().includes(q)
-    );
+        String(o.customerName || '').toLowerCase().includes(q) ||
+        String(o.dropoff || '').toLowerCase().includes(q) ||
+        String(o.pickup || '').toLowerCase().includes(q) ||
+        String(o.status || '').toLowerCase().includes(q) ||
+        String(o.deliveryStatus || '').toLowerCase().includes(q) ||
+        String(o.itemsSummary || '').toLowerCase().includes(q) ||
+        String(statusLabel).toLowerCase().includes(q) ||
+        String(delLabel).toLowerCase().includes(q)
+      );
+    });
   }, [orders, query]);
 
   const hide = (id: number) => {
-    Alert.alert('Hide this order?', 'It will leave your assigned list.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Hide',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await api.driverHideOrder(id);
-            load();
-          } catch (e: any) {
-            Alert.alert('Failed', e.message || 'Try again');
-          }
+    Alert.alert(
+      'Hide this order?',
+      'It will leave your active list, but stay assigned to you unless an admin changes it.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Hide',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await api.driverHideOrder(id);
+              load();
+            } catch (e: any) {
+              Alert.alert('Failed', e.message || 'Try again');
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar style="dark" />
+    <SafeAreaView style={[styles.safe, { backgroundColor: c.bg }]} edges={['top']}>
+      <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
       <View style={styles.header}>
         <View>
-          <Text style={styles.kicker}>Driver portal</Text>
-          <Text style={styles.title}>Assigned</Text>
+          <Text style={[styles.kicker, { color: c.primaryDark }]}>Driver portal</Text>
+          <Text style={[styles.title, { color: c.text }]}>Assigned</Text>
         </View>
-        <View style={styles.icon}>
-          <TruckIcon size={22} color={brand.colors.primary} strokeWidth={1.75} />
+        <View style={[styles.icon, { backgroundColor: c.primarySoft }]}>
+          <TruckIcon size={22} color={c.primary} strokeWidth={1.75} />
         </View>
       </View>
 
-      <View style={styles.searchWrap}>
-        <Ionicons name="search" size={18} color={brand.colors.textSoft} />
+      <View
+        style={[
+          styles.searchWrap,
+          { backgroundColor: c.surface, borderColor: c.border },
+        ]}
+      >
+        <Ionicons name="search" size={18} color={c.textSoft} />
         <TextInput
-          style={styles.search}
-          placeholder="Search orders"
-          placeholderTextColor={brand.colors.textSoft}
+          style={[styles.search, { color: c.text }]}
+          placeholder="Search orders, status, items…"
+          placeholderTextColor={c.textSoft}
           value={query}
           onChangeText={setQuery}
         />
       </View>
 
       {loading ? (
-        <ActivityIndicator color={brand.colors.primary} style={{ marginTop: 40 }} />
+        <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} />
+      ) : error ? (
+        <EmptyState
+          icon="alert-circle-outline"
+          title="Couldn’t load assigned orders"
+          subtitle={error}
+          actionLabel="Retry"
+          onAction={load}
+        />
       ) : (
         <ScrollView
           contentContainerStyle={styles.list}
@@ -119,7 +164,7 @@ export default function AssignedScreen() {
                 setRefreshing(true);
                 load();
               }}
-              tintColor={brand.colors.primary}
+              tintColor={c.primary}
             />
           }
         >
@@ -127,35 +172,49 @@ export default function AssignedScreen() {
             <EmptyState
               icon="bicycle-outline"
               title="No assigned deliveries"
-              subtitle="New jobs appear here after an admin assigns you."
+              subtitle="New jobs appear here after an admin assigns you. Completed work is under My deliveries."
             />
           ) : (
             filtered.map((o) => (
-              <View key={o.id} style={styles.card}>
+              <View
+                key={o.id}
+                style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}
+              >
                 <View style={styles.cardTop}>
-                  <Text style={styles.orderId}>#{o.id}</Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Text style={[styles.orderId, { color: c.text }]}>#{o.id}</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
                     <StatusBadge status={o.status} />
                     <StatusBadge status={o.deliveryStatus} kind="delivery" />
                   </View>
                 </View>
-                <Text style={styles.customer}>{o.customerName || 'Customer'}</Text>
-                <Text style={styles.meta}>Pickup · {o.pickup}</Text>
-                <Text style={styles.meta}>Dropoff · {o.dropoff}</Text>
+                {o.createdAt ? (
+                  <Text style={[styles.when, { color: c.textSoft }]}>{formatWhen(o.createdAt)}</Text>
+                ) : null}
+                <Text style={[styles.customer, { color: c.text }]}>{o.customerName || 'Customer'}</Text>
+                <Text style={[styles.meta, { color: c.textMuted }]}>Pickup · {o.pickup}</Text>
+                <Text style={[styles.meta, { color: c.textMuted }]}>Dropoff · {o.dropoff}</Text>
+                {o.itemsCount != null ? (
+                  <Text style={[styles.meta, { color: c.textMuted }]}>
+                    {o.itemsCount} item{Number(o.itemsCount) === 1 ? '' : 's'}
+                  </Text>
+                ) : null}
                 {o.itemsSummary ? (
-                  <Text style={styles.items} numberOfLines={2}>
+                  <Text style={[styles.items, { color: c.textSoft }]} numberOfLines={2}>
                     {o.itemsSummary}
                   </Text>
                 ) : null}
-                <Text style={styles.total}>{formatEtb(o.total)}</Text>
+                <Text style={[styles.total, { color: c.primaryDark }]}>{formatEtb(o.total)}</Text>
                 <View style={styles.actions}>
                   <PrimaryButton
                     title="Open delivery"
                     onPress={() => router.push(href(`/(driver)/order/${o.id}`))}
                     style={{ flex: 1, height: 44 }}
                   />
-                  <TouchableOpacity style={styles.hideBtn} onPress={() => hide(o.id)}>
-                    <Ionicons name="eye-off-outline" size={18} color={brand.colors.textMuted} />
+                  <TouchableOpacity
+                    style={[styles.hideBtn, { borderColor: c.border }]}
+                    onPress={() => hide(o.id)}
+                  >
+                    <Ionicons name="eye-off-outline" size={18} color={c.textMuted} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -168,7 +227,7 @@ export default function AssignedScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: brand.colors.bg },
+  safe: { flex: 1 },
   header: {
     paddingHorizontal: 20,
     paddingTop: 8,
@@ -176,13 +235,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  kicker: { fontSize: 12, fontWeight: '700', color: brand.colors.primaryDark, textTransform: 'uppercase' },
-  title: { fontSize: 26, fontWeight: '900', color: brand.colors.text },
+  kicker: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
+  title: { fontSize: 26, fontWeight: '900' },
   icon: {
     width: 44,
     height: 44,
     borderRadius: 16,
-    backgroundColor: brand.colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -193,36 +251,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: brand.colors.surface,
     borderWidth: 1,
-    borderColor: brand.colors.border,
     borderRadius: brand.radii.md,
     paddingHorizontal: 14,
     height: 48,
   },
-  search: { flex: 1, color: brand.colors.text, fontSize: 15 },
+  search: { flex: 1, fontSize: 15 },
   list: { padding: 20, paddingBottom: 40 },
   card: {
-    backgroundColor: brand.colors.surface,
     borderRadius: brand.radii.lg,
     borderWidth: 1,
-    borderColor: brand.colors.border,
     padding: 16,
     marginBottom: 12,
   },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
-  orderId: { fontSize: 18, fontWeight: '900', color: brand.colors.text },
-  customer: { marginTop: 10, fontWeight: '800', color: brand.colors.text },
-  meta: { marginTop: 4, color: brand.colors.textMuted, fontSize: 13 },
-  items: { marginTop: 8, color: brand.colors.textSoft, fontSize: 13 },
-  total: { marginTop: 10, fontSize: 16, fontWeight: '900', color: brand.colors.primaryDark },
+  cardTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  orderId: { fontSize: 18, fontWeight: '900' },
+  when: { marginTop: 6, fontSize: 12 },
+  customer: { marginTop: 10, fontWeight: '800' },
+  meta: { marginTop: 4, fontSize: 13 },
+  items: { marginTop: 8, fontSize: 13 },
+  total: { marginTop: 10, fontSize: 16, fontWeight: '900' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
   hideBtn: {
     width: 44,
     height: 44,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: brand.colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },

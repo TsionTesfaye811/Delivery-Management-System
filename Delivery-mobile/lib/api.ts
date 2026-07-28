@@ -64,6 +64,18 @@ export const api = {
       body: JSON.stringify(userData),
     }),
 
+  forgotPassword: (payload: { email: string }) =>
+    fetchWithAuth('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  resetPassword: (payload: { token: string; password: string }) =>
+    fetchWithAuth('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getProducts: () => fetchWithAuth('/products'),
   getProduct: (id: string | number) => fetchWithAuth(`/products/${id}`),
   getVenues: () => fetchWithAuth('/venues'),

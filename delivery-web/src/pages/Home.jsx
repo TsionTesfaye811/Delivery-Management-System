@@ -551,7 +551,7 @@ const Home = () => {
   const placeSlug = (searchParams.get("place") || "").trim();
 
   const [activeCategory, setActiveCategory] = useState("All");
-  const { venuesMenu, products, loading, error } = useProducts();
+  const { venuesMenu, products, loading, error, refreshMenu } = useProducts();
 
   const selectedVenue = useMemo(() => {
     if (!placeSlug) return null;
@@ -783,8 +783,15 @@ const Home = () => {
       )}
 
       {!loading && error && (
-        <div className="rounded-2xl border border-red-200 dark:border-red-900/40 bg-red-50 dark:bg-red-900/20 p-6 text-red-700 dark:text-red-200">
-          {error}
+        <div className="rounded-2xl border border-red-200 dark:border-red-900/40 bg-red-50 dark:bg-red-900/20 p-6 space-y-4">
+          <p className="text-red-700 dark:text-red-200 font-semibold">{error}</p>
+          <button
+            type="button"
+            onClick={() => refreshMenu()}
+            className="inline-flex items-center justify-center rounded-xl bg-brand-600 hover:bg-brand-700 text-white px-5 py-2.5 text-sm font-extrabold shadow-sm transition-colors"
+          >
+            Try again
+          </button>
         </div>
       )}
 

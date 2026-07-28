@@ -32,7 +32,7 @@ function NavLink({ to, label, match = "prefix" }) {
   );
 }
 
-function SearchField({ q, setQ, location, searchResults, onPick }) {
+function SearchField({ q, setQ, searchResults, onPick }) {
   const hasQuery = q.trim().length > 0;
   return (
     <div className="relative w-full">
@@ -47,7 +47,7 @@ function SearchField({ q, setQ, location, searchResults, onPick }) {
         className="w-full min-h-[44px] pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 shadow-sm text-base sm:text-sm"
       />
 
-      {hasQuery && location.pathname === "/" && (
+      {hasQuery && (
         <div className="absolute top-[calc(100%+8px)] left-0 right-0 z-30 rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-lg overflow-hidden max-h-[min(70vh,24rem)] overflow-y-auto">
           {searchResults.length === 0 ? (
             <div className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">No results.</div>
@@ -165,7 +165,6 @@ const MainLayout = () => {
             <SearchField
               q={q}
               setQ={setQ}
-              location={location}
               searchResults={searchResults}
               onPick={() => setQ("")}
             />
@@ -194,7 +193,6 @@ const MainLayout = () => {
               <SearchField
                 q={q}
                 setQ={setQ}
-                location={location}
                 searchResults={searchResults}
                 onPick={() => setQ("")}
               />

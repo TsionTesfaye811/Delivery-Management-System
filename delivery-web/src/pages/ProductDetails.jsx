@@ -10,12 +10,13 @@ import {
   Star,
   UtensilsCrossed,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { saveDirectCheckout } from "../lib/checkoutSession";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { mediaUrl } from "../lib/mediaUrl";
+import { validateQuantity } from "../lib/validation";
 
 function formatPrice(value) {
   const n = Number(value);
@@ -61,6 +62,7 @@ const ProductDetails = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [qty, setQty] = useState(1);
+  const [qtyError, setQtyError] = useState("");
   const [addedMsg, setAddedMsg] = useState("");
   const { addItem } = useCart();
   const { isAuthenticated } = useAuth();
@@ -68,6 +70,11 @@ const ProductDetails = () => {
   useEffect(() => {
     setAddedMsg("");
     setQty(1);
+  }, [id]);
+
+  // Keep product detail at the top (home list scroll must not carry over).
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
   }, [id]);
 
   useEffect(() => {
@@ -89,6 +96,7 @@ const ProductDetails = () => {
       .finally(() => {
         if (!alive) return;
         setLoading(false);
+        window.scrollTo(0, 0);
       });
 
     return () => {
@@ -234,7 +242,7 @@ const ProductDetails = () => {
                   <span className="font-bold">Perfect for:</span> lunch, dinner, or a quick bite.
                 </li>
                 <li>
-                  <span className="font-bold">Delivery:</span> fast dispatch in your area (demo UI).
+                  <span className="font-bold">Delivery:</span> fast dispatch in your area.
                 </li>
                 <li>
                   <span className="font-bold">Checkout:</span> add to cart or continue below.
@@ -259,16 +267,28 @@ const ProductDetails = () => {
                   id="qty-detail"
                   type="number"
                   min={1}
+                  max={99}
                   value={qty}
-                  onChange={(e) => setQty(Math.max(1, Number(e.target.value || 1)))}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    const n = Math.max(1, Math.min(99, Number(next || 1)));
+                    setQty(Number.isFinite(n) ? n : 1);
+                    setQtyError(validateQuantity(n));
+                  }}
                   className="mt-1.5 w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-center text-lg font-extrabold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
+                {qtyError ? (
+                  <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{qtyError}</p>
+                ) : null}
               </div>
 
               <div className="mt-5 flex flex-col gap-3">
                 <button
                   type="button"
                   onClick={() => {
+                    const qErr = validateQuantity(qty);
+                    setQtyError(qErr);
+                    if (qErr) return;
                     const ok = addItem(product, qty);
                     if (ok) setAddedMsg(`Added ${qty} × ${product.name} to cart.`);
                   }}
@@ -280,11 +300,9 @@ const ProductDetails = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!isAuthenticated) {
-                      const next = `${location.pathname}${location.search || ""}`;
-                      navigate(`/login?next=${encodeURIComponent(next)}`);
-                      return;
-                    }
+                    const qErr = validateQuantity(qty);
+                    setQtyError(qErr);
+                    if (qErr) return;
                     saveDirectCheckout([
                       {
                         productId: String(product.id),
@@ -294,6 +312,10 @@ const ProductDetails = () => {
                         quantity: qty,
                       },
                     ]);
+                    if (!isAuthenticated) {
+                      navigate(`/login?next=${encodeURIComponent("/checkout")}`);
+                      return;
+                    }
                     navigate("/checkout", { state: { checkoutMode: "direct" } });
                   }}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-3.5 min-h-[48px] text-sm font-extrabold text-white shadow-md shadow-brand-600/25 transition-colors hover:bg-brand-500 dark:shadow-brand-500/20 touch-manipulation"

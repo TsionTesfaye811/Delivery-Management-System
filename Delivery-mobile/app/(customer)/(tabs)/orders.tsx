@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { brand, formatEtb } from '@/constants/brand';
 import { href } from '@/lib/href';
+import { savePendingRoute } from '@/lib/pendingRoute';
 
 export default function OrdersScreen() {
   const { isAuthenticated } = useAuth();
@@ -29,18 +30,22 @@ export default function OrdersScreen() {
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const load = useCallback(async () => {
     if (!isAuthenticated) {
       setOrders([]);
       setLoading(false);
+      setError('');
       return;
     }
     try {
+      setError('');
       const data = await api.getOrders();
       setOrders(data.orders || []);
-    } catch {
-      setOrders([]);
+    } catch (e: any) {
+      setError(e?.message || 'Could not load orders.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -50,6 +55,7 @@ export default function OrdersScreen() {
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
+      setActionError('');
       load();
     }, [load])
   );
@@ -62,9 +68,11 @@ export default function OrdersScreen() {
         style: 'destructive',
         onPress: async () => {
           try {
+            setActionError('');
             await api.cancelOrder(id);
             load();
           } catch (e: any) {
+            setActionError(e.message || 'Could not cancel');
             Alert.alert('Could not cancel', e.message || 'Try again');
           }
         },
@@ -80,9 +88,11 @@ export default function OrdersScreen() {
         style: 'destructive',
         onPress: async () => {
           try {
+            setActionError('');
             await api.deleteOrder(id);
             load();
           } catch (e: any) {
+            setActionError(e.message || 'Could not remove');
             Alert.alert('Could not remove', e.message || 'Try again');
           }
         },
@@ -98,7 +108,10 @@ export default function OrdersScreen() {
           title="Sign in to see orders"
           subtitle="Your order history appears here after you log in."
           actionLabel="Sign in"
-          onAction={() => router.push(href('/(auth)/login'))}
+          onAction={async () => {
+            await savePendingRoute('/(customer)/(tabs)/orders');
+            router.push(href('/(auth)/login'));
+          }}
         />
       </SafeAreaView>
     );
@@ -109,8 +122,16 @@ export default function OrdersScreen() {
       <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
       <Text style={[styles.title, { color: c.text }]}>Orders</Text>
 
+      {actionError ? (
+        <View style={[styles.banner, { backgroundColor: c.dangerSoft, marginHorizontal: 20 }]}>
+          <Text style={{ color: c.danger, fontWeight: '600', fontSize: 13 }}>{actionError}</Text>
+        </View>
+      ) : null}
+
       {loading ? (
         <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} />
+      ) : error ? (
+        <EmptyState title="Couldn’t load orders" subtitle={error} actionLabel="Retry" onAction={load} />
       ) : (
         <ScrollView
           contentContainerStyle={styles.list}
@@ -137,6 +158,7 @@ export default function OrdersScreen() {
             orders.map((o) => {
               const canCancel = o.status === 'pending';
               const canRemove = ['pending', 'completed', 'cancelled'].includes(o.status);
+              const inProgress = ['accepted', 'preparing', 'delivering'].includes(o.status);
               return (
                 <TouchableOpacity
                   key={o.id}
@@ -155,6 +177,11 @@ export default function OrdersScreen() {
                     {o.created_at ? new Date(o.created_at).toLocaleString() : ''}
                   </Text>
                   <Text style={[styles.total, { color: c.primaryDark }]}>{formatEtb(o.total_price)}</Text>
+                  {inProgress ? (
+                    <Text style={[styles.lockHint, { color: c.textSoft }]}>
+                      Cannot cancel or remove while this order is in progress.
+                    </Text>
+                  ) : null}
                   <View style={styles.actions}>
                     <PrimaryButton
                       title="Track"
@@ -198,6 +225,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 8,
   },
+  banner: { borderRadius: 12, padding: 12, marginBottom: 8 },
   list: { padding: 20, paddingBottom: 40 },
   card: {
     borderRadius: brand.radii.lg,
@@ -210,6 +238,7 @@ const styles = StyleSheet.create({
   summary: { marginTop: 8, lineHeight: 18 },
   meta: { marginTop: 6, fontSize: 12 },
   total: { marginTop: 10, fontSize: 17, fontWeight: '900' },
+  lockHint: { marginTop: 10, fontSize: 12, fontWeight: '600', lineHeight: 16 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
   actionBtn: { height: 42, paddingHorizontal: 14, minWidth: 90 },
 });

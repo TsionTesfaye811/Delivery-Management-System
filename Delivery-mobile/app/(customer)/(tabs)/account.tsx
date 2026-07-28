@@ -8,7 +8,6 @@ import { useAuth } from '@/context/AuthContext';
 import { useColors, useTheme } from '@/context/ThemeContext';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
-import { BrandMark } from '@/components/ui/BrandMark';
 import { brand } from '@/constants/brand';
 import { href } from '@/lib/href';
 
@@ -16,7 +15,7 @@ export default function AccountScreen() {
   const { user, isAuthenticated, logout } = useAuth();
   const router = useRouter();
   const c = useColors();
-  const { resolved, preference, setPreference } = useTheme();
+  const { resolved } = useTheme();
 
   const onLogout = () => {
     logout();
@@ -51,29 +50,6 @@ export default function AccountScreen() {
         )}
       </View>
 
-      <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border, marginTop: 14 }]}>
-        <BrandMark size="sm" style={{ marginBottom: 12 }} />
-        <Text style={[styles.themeLabel, { color: c.textMuted }]}>Appearance</Text>
-        <View style={styles.themeRow}>
-          {([
-            ['light', 'Light'],
-            ['dark', 'Dark'],
-            ['system', 'System'],
-          ] as const).map(([key, label]) => {
-            const active = preference === key;
-            return (
-              <PrimaryButton
-                key={key}
-                title={label}
-                variant={active ? 'primary' : 'secondary'}
-                onPress={() => setPreference(key)}
-                style={{ flex: 1, height: 42 }}
-              />
-            );
-          })}
-        </View>
-      </View>
-
       <View style={styles.actions}>
         {isAuthenticated ? (
           <>
@@ -85,7 +61,15 @@ export default function AccountScreen() {
             <PrimaryButton title="Sign out" variant="danger" onPress={onLogout} style={{ marginTop: 12 }} />
           </>
         ) : (
-          <PrimaryButton title="Sign in" onPress={() => router.push(href('/(auth)/login'))} />
+          <>
+            <PrimaryButton title="Sign in" onPress={() => router.push(href('/(auth)/login'))} />
+            <PrimaryButton
+              title="Create account"
+              variant="secondary"
+              onPress={() => router.push(href('/(auth)/register'))}
+              style={{ marginTop: 12 }}
+            />
+          </>
         )}
       </View>
     </SafeAreaView>
@@ -125,7 +109,5 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
-  themeLabel: { alignSelf: 'flex-start', fontWeight: '700', marginBottom: 10, fontSize: 13 },
-  themeRow: { flexDirection: 'row', gap: 8, width: '100%' },
   actions: { marginTop: 24 },
 });

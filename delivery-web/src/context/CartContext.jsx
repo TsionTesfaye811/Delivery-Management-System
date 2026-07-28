@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
+import {
+  consumePendingCartAdd,
+  mergeCartItem,
+  savePendingCartAdd,
+} from "../lib/pendingCartIntent";
 
 const CartContext = createContext(null);
 const CART_KEY_PREFIX = "cart_v1";
@@ -34,16 +39,21 @@ function writeCart(key, cart) {
 export function CartProvider({ children }) {
   const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const cartKey = useMemo(() => getCartKey(user), [user]);
   const [cart, setCart] = useState({ items: [] });
 
   useEffect(() => {
-    if (isAuthenticated) {
-      setCart(readCart(cartKey));
-    } else {
+    if (!isAuthenticated) {
       setCart({ items: [] });
+      return;
     }
+    let next = readCart(cartKey);
+    const pending = consumePendingCartAdd();
+    if (pending) {
+      next = mergeCartItem(next, pending);
+      writeCart(cartKey, next);
+    }
+    setCart(next);
   }, [cartKey, isAuthenticated]);
 
   useEffect(() => {
@@ -63,33 +73,20 @@ export function CartProvider({ children }) {
       itemCount,
       cartKey,
       addItem: (product, quantity) => {
+        const qty = Math.max(1, Number(quantity || 1));
+        const line = {
+          productId: String(product.id),
+          name: product.name,
+          price: Number(product.price),
+          image_url: product.image_url,
+          quantity: qty,
+        };
         if (!isAuthenticated) {
-          const next = `${location.pathname}${location.search || ""}`;
-          navigate(`/login?next=${encodeURIComponent(next)}`);
+          savePendingCartAdd(line);
+          navigate(`/login?next=${encodeURIComponent("/cart")}`);
           return false;
         }
-        const qty = Math.max(1, Number(quantity || 1));
-        const id = String(product.id);
-        setCart((prev) => {
-          const idx = prev.items.findIndex((it) => String(it.productId) === id);
-          if (idx === -1) {
-            return {
-              items: [
-                ...prev.items,
-                {
-                  productId: id,
-                  name: product.name,
-                  price: Number(product.price),
-                  image_url: product.image_url,
-                  quantity: qty,
-                },
-              ],
-            };
-          }
-          const merged = [...prev.items];
-          merged[idx] = { ...merged[idx], quantity: Number(merged[idx].quantity || 0) + qty };
-          return { items: merged };
-        });
+        setCart((prev) => mergeCartItem(prev, line));
         return true;
       },
       removeItem: (productId) => {
@@ -112,7 +109,7 @@ export function CartProvider({ children }) {
         setCart({ items: [] });
       },
     }),
-    [cart, itemCount, isAuthenticated, navigate, location.pathname, location.search]
+    [cart, itemCount, cartKey, isAuthenticated, navigate]
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
@@ -123,4 +120,3 @@ export function useCart() {
   if (!ctx) throw new Error("useCart must be used within CartProvider");
   return ctx;
 }
-

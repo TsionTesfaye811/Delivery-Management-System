@@ -1,10 +1,17 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, MapPin, ShieldCheck } from "lucide-react";
+import { ArrowLeft, MapPin, Banknote } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { clearDirectCheckout, resolveCheckoutLineItems } from "../lib/checkoutSession";
 import { api } from "../lib/api";
+import {
+  firstError,
+  validateName,
+  validateNotes,
+  validatePhone,
+  validateRequiredText,
+} from "../lib/validation";
 
 function formatPrice(value) {
   const n = Number(value);
@@ -21,10 +28,35 @@ export default function Checkout() {
 
   const [fullName, setFullName] = useState(user?.name || "");
   const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
+  const [area, setArea] = useState("");
+  const [street, setStreet] = useState("");
+  const [houseNo, setHouseNo] = useState("");
   const [notes, setNotes] = useState("");
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  function buildAddress() {
+    const parts = [
+      area.trim() && `Area: ${area.trim()}`,
+      street.trim() && `Street: ${street.trim()}`,
+      houseNo.trim() && `House No.: ${houseNo.trim()}`,
+    ].filter(Boolean);
+    return parts.join(", ");
+  }
+
+  function validateCheckoutFields() {
+    const nextErrors = {
+      fullName: validateName(fullName),
+      phone: validatePhone(phone),
+      area: validateRequiredText(area, "Area", { min: 2, max: 80 }),
+      street: validateRequiredText(street, "Street", { min: 2, max: 120 }),
+      houseNo: validateRequiredText(houseNo, "House No.", { min: 1, max: 40 }),
+      notes: validateNotes(notes),
+    };
+    setFieldErrors(nextErrors);
+    return firstError(Object.values(nextErrors));
+  }
 
   /** Cart checkout vs buy-now (direct) — direct items never include cart contents */
   const { mode: checkoutMode, items: lineItems } = useMemo(
@@ -121,17 +153,19 @@ export default function Checkout() {
   async function placeOrder() {
     if (placing) return;
     setError("");
-    if (!fullName.trim() || !phone.trim() || !address.trim()) {
-      setError("Please fill full name, phone, and address.");
+    const formError = validateCheckoutFields();
+    if (formError) {
+      setError(formError);
       return;
     }
+    const address = buildAddress();
 
     setPlacing(true);
     try {
       const payload = {
         fullName: fullName.trim(),
         phone: phone.trim(),
-        address: address.trim(),
+        address,
         notes: notes.trim(),
         checkoutSource: checkoutMode,
         items: lineItems.map((it) => ({
@@ -198,10 +232,22 @@ export default function Checkout() {
                 </label>
                 <input
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (fieldErrors.fullName) {
+                      setFieldErrors((prev) => ({ ...prev, fullName: validateName(e.target.value) }));
+                    }
+                  }}
+                  onBlur={() =>
+                    setFieldErrors((prev) => ({ ...prev, fullName: validateName(fullName) }))
+                  }
                   className="mt-2 w-full rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                   placeholder="Your name"
+                  autoComplete="name"
                 />
+                {fieldErrors.fullName ? (
+                  <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.fullName}</p>
+                ) : null}
               </div>
 
               <div>
@@ -210,26 +256,119 @@ export default function Checkout() {
                 </label>
                 <input
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    if (fieldErrors.phone) {
+                      setFieldErrors((prev) => ({ ...prev, phone: validatePhone(e.target.value) }));
+                    }
+                  }}
+                  onBlur={() => setFieldErrors((prev) => ({ ...prev, phone: validatePhone(phone) }))}
                   className="mt-2 w-full rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  placeholder="09..."
+                  placeholder="09xxxxxxxx"
+                  inputMode="tel"
+                  autoComplete="tel"
                 />
+                {fieldErrors.phone ? (
+                  <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.phone}</p>
+                ) : null}
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-sm font-bold text-gray-700 dark:text-gray-200">
+                <div className="flex items-center gap-2 text-sm font-bold text-gray-700 dark:text-gray-200">
+                  <MapPin className="h-4 w-4 text-brand-600 dark:text-brand-400 shrink-0" />
                   Delivery address
-                </label>
-                <div className="mt-2 relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <MapPin className="h-4 w-4 text-gray-400" />
+                </div>
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="checkout-area" className="block text-xs font-bold text-gray-500 dark:text-gray-400">
+                      Area
+                    </label>
+                    <input
+                      id="checkout-area"
+                      value={area}
+                      onChange={(e) => {
+                        setArea(e.target.value);
+                        if (fieldErrors.area) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            area: validateRequiredText(e.target.value, "Area", { min: 2, max: 80 }),
+                          }));
+                        }
+                      }}
+                      onBlur={() =>
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          area: validateRequiredText(area, "Area", { min: 2, max: 80 }),
+                        }))
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      placeholder="e.g. Bole, Piazza"
+                      autoComplete="address-level2"
+                    />
+                    {fieldErrors.area ? (
+                      <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.area}</p>
+                    ) : null}
                   </div>
-                  <input
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    className="w-full pl-9 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    placeholder="City, area, street, house number..."
-                  />
+                  <div>
+                    <label htmlFor="checkout-street" className="block text-xs font-bold text-gray-500 dark:text-gray-400">
+                      Street
+                    </label>
+                    <input
+                      id="checkout-street"
+                      value={street}
+                      onChange={(e) => {
+                        setStreet(e.target.value);
+                        if (fieldErrors.street) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            street: validateRequiredText(e.target.value, "Street", { min: 2, max: 120 }),
+                          }));
+                        }
+                      }}
+                      onBlur={() =>
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          street: validateRequiredText(street, "Street", { min: 2, max: 120 }),
+                        }))
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      placeholder="Street name"
+                      autoComplete="street-address"
+                    />
+                    {fieldErrors.street ? (
+                      <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.street}</p>
+                    ) : null}
+                  </div>
+                  <div>
+                    <label htmlFor="checkout-house" className="block text-xs font-bold text-gray-500 dark:text-gray-400">
+                      House No.
+                    </label>
+                    <input
+                      id="checkout-house"
+                      value={houseNo}
+                      onChange={(e) => {
+                        setHouseNo(e.target.value);
+                        if (fieldErrors.houseNo) {
+                          setFieldErrors((prev) => ({
+                            ...prev,
+                            houseNo: validateRequiredText(e.target.value, "House No.", { min: 1, max: 40 }),
+                          }));
+                        }
+                      }}
+                      onBlur={() =>
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          houseNo: validateRequiredText(houseNo, "House No.", { min: 1, max: 40 }),
+                        }))
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      placeholder="House / apt"
+                      autoComplete="off"
+                    />
+                    {fieldErrors.houseNo ? (
+                      <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.houseNo}</p>
+                    ) : null}
+                  </div>
                 </div>
               </div>
 
@@ -239,10 +378,19 @@ export default function Checkout() {
                 </label>
                 <textarea
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => {
+                    setNotes(e.target.value);
+                    if (fieldErrors.notes) {
+                      setFieldErrors((prev) => ({ ...prev, notes: validateNotes(e.target.value) }));
+                    }
+                  }}
                   className="mt-2 w-full min-h-24 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                   placeholder="Gate code, call on arrival, no onions..."
+                  maxLength={500}
                 />
+                {fieldErrors.notes ? (
+                  <p className="mt-1 text-xs font-semibold text-red-600 dark:text-red-400">{fieldErrors.notes}</p>
+                ) : null}
               </div>
             </div>
           </div>
@@ -253,8 +401,8 @@ export default function Checkout() {
                 Order summary
               </div>
               <div className="inline-flex items-center gap-2 text-xs font-bold text-gray-600 dark:text-gray-300">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
-                Secure checkout
+                <Banknote className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-400" />
+                Pay on delivery
               </div>
             </div>
 
@@ -288,7 +436,7 @@ export default function Checkout() {
               </div>
               <div className="flex items-center justify-between text-sm font-bold text-gray-700 dark:text-gray-200">
                 <span>Delivery</span>
-                <span className="text-gray-500 dark:text-gray-400">Calculated later</span>
+                <span className="text-emerald-700 dark:text-emerald-400">Free</span>
               </div>
               <div className="flex items-center justify-between text-sm font-extrabold text-gray-900 dark:text-white pt-2">
                 <span>Total</span>
@@ -297,8 +445,8 @@ export default function Checkout() {
             </div>
 
             <p className="mt-4 text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-              Your order is sent to our team first. A driver is only assigned after we confirm it — you will not be
-              matched to a driver until then.
+              Pay when your order arrives. Your order goes to our team first — a driver is assigned only after we
+              confirm it.
             </p>
             <button
               type="button"

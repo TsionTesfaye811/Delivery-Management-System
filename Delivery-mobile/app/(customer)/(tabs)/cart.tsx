@@ -5,14 +5,20 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useCart } from '@/context/CartContext';
+import { useAuth } from '@/context/AuthContext';
 import { useColors, useTheme } from '@/context/ThemeContext';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { brand, formatEtb } from '@/constants/brand';
 import { href } from '@/lib/href';
+import { mediaUrl } from '@/lib/mediaUrl';
+import { savePendingRoute } from '@/lib/pendingRoute';
+import { clearDirectCheckout } from '@/lib/checkoutSession';
+import { clampQuantity } from '@/lib/validation';
 
 export default function CartScreen() {
   const { items, updateQuantity, removeFromCart, clearCart, totalPrice } = useCart();
+  const { isAuthenticated } = useAuth();
   const router = useRouter();
   const c = useColors();
   const { resolved } = useTheme();
@@ -46,7 +52,7 @@ export default function CartScreen() {
                 style={[styles.row, { backgroundColor: c.surface, borderColor: c.border }]}
               >
                 {item.imageUrl ? (
-                  <Image source={{ uri: item.imageUrl }} style={styles.image} />
+                  <Image source={{ uri: mediaUrl(item.imageUrl) }} style={styles.image} />
                 ) : (
                   <View
                     style={[
@@ -60,7 +66,12 @@ export default function CartScreen() {
                 )}
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.name, { color: c.text }]}>{item.name}</Text>
-                  <Text style={[styles.price, { color: c.primaryDark }]}>{formatEtb(item.price)}</Text>
+                  <Text style={[styles.price, { color: c.primaryDark }]}>
+                    {formatEtb(item.price)} each
+                  </Text>
+                  <Text style={[styles.lineTotal, { color: c.text }]}>
+                    Line total {formatEtb(item.price * item.quantity)}
+                  </Text>
                   <View style={styles.qtyRow}>
                     <TouchableOpacity
                       style={[styles.qtyBtn, { backgroundColor: c.bg, borderColor: c.border }]}
@@ -71,7 +82,7 @@ export default function CartScreen() {
                     <Text style={[styles.qty, { color: c.text }]}>{item.quantity}</Text>
                     <TouchableOpacity
                       style={[styles.qtyBtn, { backgroundColor: c.bg, borderColor: c.border }]}
-                      onPress={() => updateQuantity(item.id, item.quantity + 1)}
+                      onPress={() => updateQuantity(item.id, clampQuantity(item.quantity + 1))}
                     >
                       <Ionicons name="add" size={16} color={c.text} />
                     </TouchableOpacity>
@@ -89,9 +100,25 @@ export default function CartScreen() {
               <Text style={[styles.totalLabel, { color: c.textMuted }]}>Subtotal</Text>
               <Text style={[styles.totalValue, { color: c.text }]}>{formatEtb(totalPrice)}</Text>
             </View>
+            <View style={styles.totalRow}>
+              <Text style={[styles.totalLabel, { color: c.textMuted }]}>Delivery</Text>
+              <Text style={[styles.metaValue, { color: c.success }]}>Free</Text>
+            </View>
+            <View style={[styles.totalRow, { marginBottom: 12 }]}>
+              <Text style={[styles.totalLabel, { color: c.textMuted }]}>Payment</Text>
+              <Text style={[styles.metaValue, { color: c.text }]}>Pay on delivery</Text>
+            </View>
             <PrimaryButton
               title="Checkout"
-              onPress={() => router.push(href('/(customer)/checkout'))}
+              onPress={async () => {
+                await clearDirectCheckout();
+                if (!isAuthenticated) {
+                  await savePendingRoute('/(customer)/checkout');
+                  router.push(href('/(auth)/login'));
+                  return;
+                }
+                router.push(href('/(customer)/checkout'));
+              }}
             />
           </View>
         </>
@@ -126,6 +153,7 @@ const styles = StyleSheet.create({
   fallback: { alignItems: 'center', justifyContent: 'center' },
   name: { fontSize: 16, fontWeight: '800' },
   price: { marginTop: 2, fontWeight: '700' },
+  lineTotal: { marginTop: 2, fontSize: 13, fontWeight: '700' },
   qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
   qtyBtn: {
     width: 30,
@@ -147,4 +175,5 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
   totalLabel: { fontWeight: '600' },
   totalValue: { fontSize: 18, fontWeight: '900' },
+  metaValue: { fontWeight: '800', fontSize: 14 },
 });

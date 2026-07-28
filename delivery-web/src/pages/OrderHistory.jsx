@@ -35,7 +35,8 @@ export default function OrderHistory() {
   const { isAuthenticated, user, token } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [cancellingId, setCancellingId] = useState(null);
   const [removingId, setRemovingId] = useState(null);
 
@@ -43,7 +44,8 @@ export default function OrderHistory() {
     let alive = true;
     if (!isAuthenticated) return;
     setLoading(true);
-    setError("");
+    setLoadError("");
+    setActionError("");
     api
       .getOrders(token)
       .then((data) => {
@@ -52,7 +54,7 @@ export default function OrderHistory() {
       })
       .catch((e) => {
         if (!alive) return;
-        setError(e?.message || "Failed to load orders");
+        setLoadError(e?.message || "Failed to load orders");
       })
       .finally(() => {
         if (!alive) return;
@@ -121,9 +123,9 @@ export default function OrderHistory() {
         <section className="rounded-3xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 sm:p-8 shadow-sm text-gray-600 dark:text-gray-300">
           Loading orders...
         </section>
-      ) : error ? (
+      ) : loadError ? (
         <section className="rounded-3xl border border-red-200 dark:border-red-900/40 bg-red-50 dark:bg-red-900/20 p-6 sm:p-8 shadow-sm text-red-700 dark:text-red-200 font-semibold">
-          {error}
+          {loadError}
         </section>
       ) : orders.length === 0 ? (
         <section className="rounded-3xl border border-dashed border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-10 sm:p-14 text-center">
@@ -142,7 +144,16 @@ export default function OrderHistory() {
           </Link>
         </section>
       ) : (
-        <ul className="space-y-4">
+        <>
+          {actionError ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-red-200 dark:border-red-900/40 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-sm font-semibold text-red-700 dark:text-red-200"
+            >
+              {actionError}
+            </div>
+          ) : null}
+          <ul className="space-y-4">
           {orders.map((order) => {
             const total = order?.total_price ?? order?.totals?.total ?? 0;
             const status = order?.status || "pending";
@@ -208,7 +219,7 @@ export default function OrderHistory() {
                         return;
                       }
                       setCancellingId(order.id);
-                      setError("");
+                      setActionError("");
                       try {
                         const data = await api.cancelOrder(order.id, token);
                         const nextStatus = data?.order?.status || "cancelled";
@@ -216,7 +227,7 @@ export default function OrderHistory() {
                           prev.map((o) => (o.id === order.id ? { ...o, status: nextStatus } : o))
                         );
                       } catch (err) {
-                        setError(err?.message || "Could not cancel order");
+                        setActionError(err?.message || "Could not cancel order");
                       } finally {
                         setCancellingId(null);
                       }
@@ -237,12 +248,12 @@ export default function OrderHistory() {
                         return;
                       }
                       setRemovingId(order.id);
-                      setError("");
+                      setActionError("");
                       try {
                         await api.deleteOrder(order.id, token);
                         setOrders((prev) => prev.filter((o) => o.id !== order.id));
                       } catch (err) {
-                        setError(err?.message || "Could not remove order");
+                        setActionError(err?.message || "Could not remove order");
                       } finally {
                         setRemovingId(null);
                       }
@@ -261,7 +272,8 @@ export default function OrderHistory() {
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </>
       )}
     </div>
   );

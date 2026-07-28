@@ -9,13 +9,17 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  Platform,
 } from 'react-native';
-import { useLocalSearchParams, useFocusEffect, Stack } from 'expo-router';
+import { useLocalSearchParams, useFocusEffect, Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { api } from '@/lib/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { useColors, useTheme } from '@/context/ThemeContext';
 import { brand, formatEtb } from '@/constants/brand';
 
 const UI_STATUSES = [
@@ -28,14 +32,51 @@ const UI_STATUSES = [
 function deriveUiStatus(orderStatus?: string, deliveryStatus?: string) {
   const os = orderStatus || '';
   const ds = deliveryStatus || '';
+  if (os === 'cancelled') return 'cancelled';
   if (os === 'completed' || ds === 'delivered') return 'completed';
   if (os === 'delivering' || ds === 'picked_up' || ds === 'in_transit') return 'delivering';
   if (os === 'preparing') return 'preparing';
   return 'accepted';
 }
 
+function OrderDetailHeader({ title }: { title: string }) {
+  const router = useRouter();
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const topPad = Math.max(insets.top, Platform.OS === 'android' ? 12 : 0) + 4;
+
+  return (
+    <View
+      style={[
+        styles.header,
+        {
+          backgroundColor: c.surface,
+          borderBottomColor: c.border,
+          paddingTop: topPad,
+        },
+      ]}
+    >
+      <TouchableOpacity
+        onPress={() => router.back()}
+        style={styles.backBtn}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+      >
+        <Ionicons name="chevron-back" size={26} color={c.text} />
+      </TouchableOpacity>
+      <Text style={[styles.headerTitle, { color: c.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+      <View style={styles.backBtn} />
+    </View>
+  );
+}
+
 export default function DriverOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const c = useColors();
+  const { resolved } = useTheme();
   const [order, setOrder] = useState<any>(null);
   const [delivery, setDelivery] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
@@ -71,8 +112,13 @@ export default function DriverOrderDetailScreen() {
   );
 
   const readOnly = useMemo(
-    () => order?.status === 'cancelled' || order?.status === 'completed',
-    [order]
+    () => status === 'cancelled' || order?.status === 'cancelled',
+    [status, order]
+  );
+
+  const canReportIssue = useMemo(
+    () => !readOnly && order?.status !== 'completed' && order?.status !== 'cancelled',
+    [readOnly, order]
   );
 
   const saveStatus = async () => {
@@ -112,41 +158,72 @@ export default function DriverOrderDetailScreen() {
     }
   };
 
+  const headerTitle = order?.id ? `Order #${order.id}` : 'Delivery';
+
   if (loading) {
-    return <ActivityIndicator color={brand.colors.primary} style={{ marginTop: 40 }} />;
+    return (
+      <View style={[styles.safe, { backgroundColor: c.bg }]}>
+        <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
+        <Stack.Screen options={{ headerShown: false }} />
+        <OrderDetailHeader title="Delivery" />
+        <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} />
+      </View>
+    );
   }
 
   if (error || !order) {
-    return <EmptyState title="Delivery not found" subtitle={error} actionLabel="Retry" onAction={load} />;
+    return (
+      <View style={[styles.safe, { backgroundColor: c.bg }]}>
+        <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
+        <Stack.Screen options={{ headerShown: false }} />
+        <OrderDetailHeader title="Delivery" />
+        <EmptyState title="Delivery not found" subtitle={error} actionLabel="Retry" onAction={load} />
+      </View>
+    );
   }
 
   return (
-    <View style={styles.safe}>
-      <Stack.Screen options={{ title: `Order #${order.id}` }} />
-      <StatusBar style="dark" />
+    <View style={[styles.safe, { backgroundColor: c.bg }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
+      <OrderDetailHeader title={headerTitle} />
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.badges}>
           <StatusBadge status={order.status} />
           <StatusBadge status={delivery?.status} kind="delivery" />
         </View>
 
-        <Text style={styles.section}>Customer</Text>
-        <View style={styles.card}>
-          <Text style={styles.strong}>{order.full_name}</Text>
-          <Text style={styles.muted}>{order.phone}</Text>
-          <Text style={styles.muted}>{order.address}</Text>
-          {order.notes ? <Text style={styles.muted}>Notes: {order.notes}</Text> : null}
-          <Text style={styles.total}>{formatEtb(order.total_price)}</Text>
+        {readOnly ? (
+          <View style={[styles.banner, { backgroundColor: c.dangerSoft }]}>
+            <Ionicons name="close-circle-outline" size={22} color={c.danger} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.bannerTitle, { color: c.danger }]}>This order was cancelled.</Text>
+              <Text style={[styles.bannerText, { color: c.danger }]}>
+                You cannot update delivery status. Return to Assigned when you are ready.
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        <Text style={[styles.section, { color: c.text }]}>Customer</Text>
+        <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+          <Text style={[styles.strong, { color: c.text }]}>{order.full_name}</Text>
+          <Text style={[styles.muted, { color: c.textMuted }]}>{order.phone}</Text>
+          <Text style={[styles.muted, { color: c.textMuted }]}>{order.address}</Text>
+          {order.notes ? (
+            <Text style={[styles.muted, { color: c.textMuted }]}>Notes: {order.notes}</Text>
+          ) : null}
+          <Text style={[styles.total, { color: c.primaryDark }]}>{formatEtb(order.total_price)}</Text>
         </View>
 
-        <Text style={styles.section}>Items</Text>
-        <View style={styles.card}>
+        <Text style={[styles.section, { color: c.text }]}>Items</Text>
+        <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
           {items.map((it, idx) => (
             <View key={it.id || idx} style={styles.itemRow}>
-              <Text style={styles.muted}>
+              <Text style={[styles.muted, { color: c.textMuted }]}>
                 {it.product_name || 'Item'} × {it.quantity}
               </Text>
-              <Text style={styles.strong}>
+              <Text style={[styles.strong, { color: c.text }]}>
                 {formatEtb(Number(it.unit_price || 0) * Number(it.quantity || 1))}
               </Text>
             </View>
@@ -155,47 +232,64 @@ export default function DriverOrderDetailScreen() {
 
         {!readOnly ? (
           <>
-            <Text style={styles.section}>Update status</Text>
-            <View style={styles.card}>
-              {UI_STATUSES.map((s) => (
-                <TouchableOpacity
-                  key={s.key}
-                  style={[styles.statusOption, status === s.key && styles.statusOptionActive]}
-                  onPress={() => setStatus(s.key)}
-                >
-                  <Text style={[styles.statusText, status === s.key && styles.statusTextActive]}>
-                    {s.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-              <Text style={styles.hint}>
+            <Text style={[styles.section, { color: c.text }]}>Update status</Text>
+            <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+              {UI_STATUSES.map((s) => {
+                const active = status === s.key;
+                return (
+                  <TouchableOpacity
+                    key={s.key}
+                    style={[
+                      styles.statusOption,
+                      { borderColor: c.border },
+                      active && { backgroundColor: c.primarySoft, borderColor: c.primary },
+                    ]}
+                    onPress={() => setStatus(s.key)}
+                  >
+                    <Text
+                      style={[
+                        styles.statusText,
+                        { color: c.textMuted },
+                        active && { color: c.primaryDark },
+                      ]}
+                    >
+                      {s.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+              <Text style={[styles.hint, { color: c.textSoft }]}>
                 Preparing updates kitchen status. Delivering / Completed update delivery tracking.
               </Text>
               <PrimaryButton title="Save status" onPress={saveStatus} loading={saving} style={{ marginTop: 14 }} />
-              <PrimaryButton
-                title="Report issue"
-                variant="danger"
-                onPress={() => setIssueOpen(true)}
-                style={{ marginTop: 10 }}
-              />
+              {canReportIssue ? (
+                <PrimaryButton
+                  title="Report issue"
+                  variant="danger"
+                  onPress={() => setIssueOpen(true)}
+                  style={{ marginTop: 10 }}
+                />
+              ) : null}
             </View>
           </>
-        ) : (
-          <View style={styles.banner}>
-            <Text style={styles.bannerText}>This order is {order.status} and read-only.</Text>
-          </View>
-        )}
+        ) : null}
       </ScrollView>
 
       <Modal visible={issueOpen} transparent animationType="slide" onRequestClose={() => setIssueOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Report issue</Text>
-            <Text style={styles.hint}>Only admins see this. Customers are not notified.</Text>
+          <View style={[styles.modalCard, { backgroundColor: c.surface }]}>
+            <Text style={[styles.modalTitle, { color: c.text }]}>Report issue</Text>
+            <Text style={[styles.hint, { color: c.textSoft }]}>
+              Only admins see this. Customers are not notified.
+            </Text>
             <TextInput
-              style={[styles.input, styles.multiline]}
+              style={[
+                styles.input,
+                styles.multiline,
+                { borderColor: c.border, color: c.text, backgroundColor: c.bg },
+              ]}
               placeholder="What went wrong?"
-              placeholderTextColor={brand.colors.textSoft}
+              placeholderTextColor={c.textSoft}
               value={issueMsg}
               onChangeText={setIssueMsg}
               multiline
@@ -215,65 +309,75 @@ export default function DriverOrderDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: brand.colors.bg },
+  safe: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingBottom: 12,
+    paddingHorizontal: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '800',
+  },
   content: { padding: 20, paddingBottom: 40 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  section: { marginTop: 20, marginBottom: 10, fontSize: 16, fontWeight: '800', color: brand.colors.text },
+  section: { marginTop: 20, marginBottom: 10, fontSize: 16, fontWeight: '800' },
   card: {
-    backgroundColor: brand.colors.surface,
     borderRadius: brand.radii.md,
     borderWidth: 1,
-    borderColor: brand.colors.border,
     padding: 14,
   },
-  strong: { fontWeight: '800', color: brand.colors.text },
-  muted: { marginTop: 4, color: brand.colors.textMuted },
-  total: { marginTop: 10, fontSize: 17, fontWeight: '900', color: brand.colors.primaryDark },
+  strong: { fontWeight: '800' },
+  muted: { marginTop: 4 },
+  total: { marginTop: 10, fontSize: 17, fontWeight: '900' },
   itemRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   statusOption: {
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: brand.colors.border,
     marginBottom: 8,
   },
-  statusOptionActive: {
-    backgroundColor: brand.colors.primarySoft,
-    borderColor: brand.colors.primary,
-  },
-  statusText: { fontWeight: '700', color: brand.colors.textMuted },
-  statusTextActive: { color: brand.colors.primaryDark },
-  hint: { marginTop: 4, fontSize: 12, color: brand.colors.textSoft, lineHeight: 18 },
+  statusText: { fontWeight: '700' },
+  hint: { marginTop: 4, fontSize: 12, lineHeight: 18 },
   banner: {
-    marginTop: 20,
-    backgroundColor: brand.colors.infoSoft,
+    marginTop: 16,
     padding: 14,
     borderRadius: 14,
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'flex-start',
   },
-  bannerText: { color: brand.colors.info, fontWeight: '600' },
+  bannerTitle: { fontWeight: '800', fontSize: 15 },
+  bannerText: { marginTop: 4, fontWeight: '600', fontSize: 13, lineHeight: 18 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15,23,42,0.45)',
     justifyContent: 'flex-end',
   },
   modalCard: {
-    backgroundColor: brand.colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     paddingBottom: 36,
   },
-  modalTitle: { fontSize: 20, fontWeight: '900', color: brand.colors.text, marginBottom: 8 },
+  modalTitle: { fontSize: 20, fontWeight: '900', marginBottom: 8 },
   input: {
     marginTop: 12,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: brand.colors.border,
     borderRadius: 14,
     padding: 12,
-    color: brand.colors.text,
-    backgroundColor: brand.colors.bg,
   },
   multiline: { minHeight: 100, textAlignVertical: 'top' },
 });

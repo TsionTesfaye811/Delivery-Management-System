@@ -66,8 +66,16 @@ export default function CartPage() {
         </div>
 
         {cart.items.length === 0 ? (
-          <div className="mt-6 rounded-2xl border border-gray-200 dark:border-gray-800 p-6 text-gray-600 dark:text-gray-300">
-            Your cart is empty. Add something from the menu.
+          <div className="mt-6 rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 bg-gray-50/80 dark:bg-gray-800/30 p-8 sm:p-10 text-center">
+            <p className="text-gray-600 dark:text-gray-300 font-semibold">
+              Your cart is empty. Add something from the menu.
+            </p>
+            <Link
+              to="/"
+              className="mt-6 inline-flex items-center justify-center rounded-xl bg-brand-600 hover:bg-brand-700 text-white px-6 py-3 text-sm font-extrabold shadow-sm transition-colors"
+            >
+              Browse menu
+            </Link>
           </div>
         ) : (
           <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -158,7 +166,7 @@ export default function CartPage() {
               </div>
               <div className="mt-2 flex items-center justify-between text-sm font-bold text-gray-700 dark:text-gray-200">
                 <span>Delivery</span>
-                <span className="text-gray-500 dark:text-gray-400">Calculated later</span>
+                <span className="text-emerald-700 dark:text-emerald-400">Free</span>
               </div>
 
               <div className="mt-4 border-t border-gray-200 dark:border-gray-800 pt-4 flex items-center justify-between">

@@ -3,9 +3,11 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import multer from "multer";
+import bcrypt from "bcryptjs";
 import db from "../config/db.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
+import { normalizeEmail, validateEmail, validateName, validatePassword } from "../lib/validation.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = path.join(__dirname, "../../uploads");
@@ -39,6 +41,8 @@ const upload = multer({
 const router = express.Router();
 const ORDER_STATUSES = new Set(["pending", "accepted", "preparing", "delivering", "completed", "cancelled"]);
 const USER_ROLES = new Set(["customer", "driver", "admin"]);
+/** Roles an admin may create via the staff invite form (not public self-signup). */
+const STAFF_CREATE_ROLES = new Set(["driver", "admin"]);
 const VENUE_KINDS = new Set(["restaurant", "hotel", "cafe", "bakery", "other"]);
 
 function slugifyVenueName(value) {
@@ -322,6 +326,50 @@ router.get("/users", requireAuth, requireAdmin, async (req, res) => {
   } catch (err) {
     console.error("admin users", err);
     return res.status(500).json({ message: "Server error" });
+  }
+});
+
+/**
+ * POST /api/admin/users
+ * Create a driver or admin account (professional staff onboarding).
+ */
+router.post("/users", requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const name = String(req.body?.name || "").trim();
+    const email = normalizeEmail(req.body?.email);
+    const password = String(req.body?.password || "");
+    const role = String(req.body?.role || "").trim().toLowerCase();
+
+    const nameErr = validateName(name);
+    if (nameErr) return res.status(400).json({ message: nameErr });
+    const emailErr = validateEmail(email);
+    if (emailErr) return res.status(400).json({ message: emailErr });
+    const passwordErr = validatePassword(password);
+    if (passwordErr) return res.status(400).json({ message: passwordErr });
+    if (!STAFF_CREATE_ROLES.has(role)) {
+      return res.status(400).json({ message: "Role must be driver or admin." });
+    }
+
+    const [existing] = await db.query("SELECT id FROM users WHERE email = ? LIMIT 1", [email]);
+    if (existing.length > 0) {
+      return res.status(409).json({ message: "Email already registered" });
+    }
+
+    const password_hash = await bcrypt.hash(password, 10);
+    const [result] = await db.query(
+      "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)",
+      [name, email, password_hash, role]
+    );
+
+    const [rows] = await db.query(
+      "SELECT id, name, email, role, created_at FROM users WHERE id = ? LIMIT 1",
+      [result.insertId]
+    );
+
+    return res.status(201).json({ user: rows[0] });
+  } catch (err) {
+    console.error("admin create user", err);
+    return res.status(500).json({ message: "Server error", error: String(err?.message || err) });
   }
 });
 

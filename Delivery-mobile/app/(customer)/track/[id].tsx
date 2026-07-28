@@ -7,14 +7,17 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { useLocalSearchParams, Stack } from 'expo-router';
+import { useLocalSearchParams, Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { brand, formatEtb, orderStatusLabel, trackingSteps } from '@/constants/brand';
 import { useColors, useTheme } from '@/context/ThemeContext';
+import { href } from '@/lib/href';
+import { savePendingRoute } from '@/lib/pendingRoute';
 
 function stepIndex(status: string) {
   if (status === 'cancelled') return -1;
@@ -27,6 +30,8 @@ function stepIndex(status: string) {
 
 export default function TrackScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { isAuthenticated } = useAuth();
   const c = useColors();
   const { resolved } = useTheme();
   const [order, setOrder] = useState<any>(null);
@@ -34,39 +39,95 @@ export default function TrackScreen() {
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
+  const loadFull = useCallback(async () => {
     if (!id) return;
+    if (!isAuthenticated) {
+      setLoading(false);
+      setError('login');
+      setOrder(null);
+      return;
+    }
     try {
       setError('');
       const data = await api.getOrder(id);
       setOrder(data.order || data);
     } catch (e: any) {
       setError(e.message || 'Failed to load order');
+      setOrder(null);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [id]);
+  }, [id, isAuthenticated]);
 
   useEffect(() => {
-    load();
-    const t = setInterval(load, 9000);
+    setLoading(true);
+    loadFull();
+  }, [loadFull]);
+
+  // Light poll: status only, then refresh full order when status changes.
+  useEffect(() => {
+    if (!isAuthenticated || !id || !order) return;
+    const t = setInterval(async () => {
+      try {
+        const data = await api.getOrderStatus(id);
+        const nextStatus = data?.status || data?.order?.status;
+        if (nextStatus && nextStatus !== order.status) {
+          setOrder((prev: any) => (prev ? { ...prev, status: nextStatus } : prev));
+          const full = await api.getOrder(id);
+          setOrder(full.order || full);
+        }
+      } catch {
+        /* keep showing last known order */
+      }
+    }, 8000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [isAuthenticated, id, order?.status]);
+
+  if (!isAuthenticated || error === 'login') {
+    return (
+      <View style={[styles.safe, { backgroundColor: c.bg }]}>
+        <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
+        <EmptyState
+          icon="log-in-outline"
+          title="Sign in to track this order"
+          subtitle="Tracking needs your account."
+          actionLabel="Sign in"
+          onAction={async () => {
+            await savePendingRoute(`/(customer)/track/${id || ''}`);
+            router.push(href('/(auth)/login'));
+          }}
+        />
+      </View>
+    );
+  }
 
   if (loading) {
     return <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} />;
   }
 
   if (error || !order) {
-    return <EmptyState title="Order not found" subtitle={error} actionLabel="Retry" onAction={load} />;
+    return (
+      <EmptyState
+        title="Order not found"
+        subtitle={error && error !== 'login' ? error : 'We couldn’t find this order.'}
+        actionLabel="Retry"
+        onAction={loadFull}
+      />
+    );
   }
 
   const active = stepIndex(order.status);
 
   return (
     <View style={[styles.safe, { backgroundColor: c.bg }]}>
-      <Stack.Screen options={{ title: `Order #${order.id}`, headerStyle: { backgroundColor: c.surface }, headerTintColor: c.text }} />
+      <Stack.Screen
+        options={{
+          title: `Order #${order.id}`,
+          headerStyle: { backgroundColor: c.surface },
+          headerTintColor: c.text,
+        }}
+      />
       <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />
       <ScrollView
         contentContainerStyle={styles.content}
@@ -75,7 +136,7 @@ export default function TrackScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              load();
+              loadFull();
             }}
             tintColor={c.primary}
           />
@@ -87,6 +148,7 @@ export default function TrackScreen() {
             {orderStatusLabel[order.status] || order.status}
           </Text>
           <Text style={[styles.total, { color: c.primaryDark }]}>{formatEtb(order.total_price)}</Text>
+          <Text style={[styles.autoHint, { color: c.textSoft }]}>Updates automatically</Text>
         </View>
 
         {order.status === 'pending' ? (
@@ -98,10 +160,18 @@ export default function TrackScreen() {
           </View>
         ) : null}
 
-        {order.status !== 'cancelled' ? (
+        {order.status === 'cancelled' ? (
+          <View style={[styles.banner, { backgroundColor: c.dangerSoft }]}>
+            <Ionicons name="close-circle-outline" size={18} color={c.danger} />
+            <Text style={[styles.bannerText, { color: c.danger }]}>
+              This order was cancelled. It will no longer be delivered.
+            </Text>
+          </View>
+        ) : (
           <View style={[styles.stepper, { backgroundColor: c.surface, borderColor: c.border }]}>
             {trackingSteps.map((step, i) => {
               const done = active >= i;
+              const current = active === i;
               return (
                 <View key={step.key} style={styles.stepRow}>
                   <View
@@ -112,14 +182,24 @@ export default function TrackScreen() {
                   >
                     {done ? <Ionicons name="checkmark" size={14} color="#fff" /> : null}
                   </View>
-                  <Text style={{ color: done ? c.text : c.textSoft, fontWeight: done ? '800' : '600' }}>
-                    {step.label}
-                  </Text>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        color: done ? c.text : c.textSoft,
+                        fontWeight: current || done ? '800' : '600',
+                      }}
+                    >
+                      {step.label}
+                    </Text>
+                    <Text style={{ color: c.textSoft, fontSize: 12, marginTop: 2, lineHeight: 16 }}>
+                      {step.description}
+                    </Text>
+                  </View>
                 </View>
               );
             })}
           </View>
-        ) : null}
+        )}
 
         <Text style={[styles.section, { color: c.text }]}>Delivery</Text>
         <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
@@ -159,6 +239,7 @@ const styles = StyleSheet.create({
   },
   statusText: { marginTop: 10, fontSize: 20, fontWeight: '900' },
   total: { marginTop: 6, fontSize: 16, fontWeight: '800' },
+  autoHint: { marginTop: 8, fontSize: 12, fontWeight: '600' },
   banner: {
     marginTop: 12,
     flexDirection: 'row',
@@ -175,13 +256,14 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 14,
   },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   dot: {
     width: 26,
     height: 26,
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 1,
   },
   section: { marginTop: 22, marginBottom: 10, fontSize: 16, fontWeight: '800' },
   card: {

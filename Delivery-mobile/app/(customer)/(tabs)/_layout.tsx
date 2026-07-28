@@ -1,8 +1,11 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { View, Text, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCart } from '@/context/CartContext';
 import { useColors } from '@/context/ThemeContext';
+
+const TAB_CONTENT_HEIGHT = 56;
 
 function CartIcon({ color, size }: { color: string; size: number }) {
   const { totalItems } = useCart();
@@ -21,6 +24,9 @@ function CartIcon({ color, size }: { color: string; size: number }) {
 
 export default function CustomerTabs() {
   const c = useColors();
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
+
   return (
     <Tabs
       screenOptions={{
@@ -30,9 +36,9 @@ export default function CustomerTabs() {
         tabBarStyle: {
           backgroundColor: c.tabBar,
           borderTopColor: c.border,
-          height: 64,
-          paddingBottom: 8,
-          paddingTop: 8,
+          height: TAB_CONTENT_HEIGHT + bottomPad,
+          paddingBottom: bottomPad,
+          paddingTop: 6,
         },
         tabBarLabelStyle: { fontWeight: '700', fontSize: 11 },
       }}

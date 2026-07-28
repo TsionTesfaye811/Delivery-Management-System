@@ -5,6 +5,8 @@ import AuthLayout from './layouts/AuthLayout';
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
 import AdminLogin from './pages/auth/AdminLogin';
+import ForgotPassword from './pages/auth/ForgotPassword';
+import ResetPassword from './pages/auth/ResetPassword';
 import MainLayout from './layouts/MainLayout';
 import DriverLayout from './layouts/DriverLayout';
 import AdminLayout from './layouts/AdminLayout';
@@ -28,6 +30,7 @@ import { ProductsProvider } from './context/ProductsContext';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
 import RequireRole from './components/RequireRole';
+import ScrollToTop from './components/ScrollToTop';
 import './App.css';
 
 function App() {
@@ -43,6 +46,7 @@ function App() {
     <AuthProvider>
       <CartProvider>
         <ProductsProvider>
+          <ScrollToTop />
           <Routes>
             {/* Products */}
             <Route element={<MainLayout />}>
@@ -59,6 +63,8 @@ function App() {
             <Route element={<AuthLayout />}>
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/admin/login" element={<AdminLogin />} />
             </Route>
 

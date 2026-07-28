@@ -14,7 +14,7 @@ export default function DriverLayout() {
       }}
     >
       <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="order/[id]" options={{ headerShown: true, title: 'Delivery' }} />
+      <Stack.Screen name="order/[id]" options={{ headerShown: false, title: 'Delivery' }} />
     </Stack>
   );
 }

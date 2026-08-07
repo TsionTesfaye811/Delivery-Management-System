@@ -29,10 +29,9 @@ router.get("/", requireAuth, async (req, res) => {
             SELECT SUM(oi.quantity) FROM order_items oi WHERE oi.order_id = o.id
           ), 0) AS items_count,
           (
-            SELECT GROUP_CONCAT(
-              CONCAT(COALESCE(oi.product_name, 'Item'), ' × ', oi.quantity)
-              ORDER BY oi.id
-              SEPARATOR ' · '
+            SELECT string_agg(
+              COALESCE(oi.product_name, 'Item') || ' × ' || oi.quantity::text,
+              ' · ' ORDER BY oi.id
             )
             FROM order_items oi
             WHERE oi.order_id = o.id

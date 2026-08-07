@@ -1,24 +1,24 @@
 @echo off
-REM Setup MySQL database for Delivery app
-REM Assumes MySQL is installed in default location
+REM Setup PostgreSQL database for Delivery app
+REM Requires: PostgreSQL installed and `psql` on PATH (or edit PSQL_PATH)
 
-set MYSQL_PATH="C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"
+set PSQL_PATH=psql
+set PGUSER=postgres
+set PGDATABASE=delivery_app
 
-if not exist %MYSQL_PATH% (
-    echo MySQL not found at %MYSQL_PATH%
-    echo Please install MySQL 8+ from https://dev.mysql.com/downloads/mysql/
-    echo Or update the MYSQL_PATH in this script to your MySQL bin directory
-    pause
-    exit /b 1
+echo Creating database if needed...
+%PSQL_PATH% -U %PGUSER% -c "SELECT 1 FROM pg_database WHERE datname='%PGDATABASE%'" | findstr /C:"1" >nul
+if errorlevel 1 (
+  %PSQL_PATH% -U %PGUSER% -c "CREATE DATABASE %PGDATABASE%"
 )
 
-echo Setting up database...
-%MYSQL_PATH% -u root -p < schema.sql
+echo Applying schema...
+%PSQL_PATH% -U %PGUSER% -d %PGDATABASE% -f schema.sql
 
 if %errorlevel% equ 0 (
-    echo Database setup complete!
+  echo Database setup complete!
 ) else (
-    echo Database setup failed. Check your MySQL credentials.
+  echo Database setup failed. Check PostgreSQL credentials and that psql is installed.
 )
 
 pause

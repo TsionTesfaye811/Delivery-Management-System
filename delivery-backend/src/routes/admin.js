@@ -87,15 +87,15 @@ router.get("/stats", requireAuth, requireAdmin, async (req, res) => {
   try {
     const [[counts]] = await db.query(
       `SELECT
-          (SELECT COUNT(*) FROM users WHERE role = 'customer') AS customers,
-          (SELECT COUNT(*) FROM users WHERE role = 'driver') AS drivers,
-          (SELECT COUNT(*) FROM users WHERE role = 'admin') AS admins,
-          (SELECT COUNT(*) FROM products) AS products,
-          (SELECT COUNT(*) FROM orders) AS orders,
-          (SELECT COUNT(*) FROM orders WHERE status NOT IN ('completed', 'cancelled')) AS orders_active,
-          (SELECT COUNT(*) FROM driver_delivery_issues WHERE status = 'open') AS issues_open,
-          (SELECT COUNT(*) FROM orders o
-           WHERE o.status = 'pending'
+          (SELECT COUNT(*)::int FROM users WHERE role = 'customer') AS customers,
+          (SELECT COUNT(*)::int FROM users WHERE role = 'driver') AS drivers,
+          (SELECT COUNT(*)::int FROM users WHERE role = 'admin') AS admins,
+          (SELECT COUNT(*)::int FROM products) AS products,
+          (SELECT COUNT(*)::int FROM orders) AS orders,
+          (SELECT COUNT(*)::int FROM orders WHERE status NOT IN ('completed', 'cancelled')) AS orders_active,
+          (SELECT COUNT(*)::int FROM driver_delivery_issues WHERE status = 'open') AS issues_open,
+          (SELECT COUNT(*)::int FROM orders o
+             WHERE o.status = 'pending'
              AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.order_id = o.id)) AS orders_awaiting_assignment`
     );
     return res.json({ stats: counts });
@@ -110,7 +110,7 @@ router.get("/venues", requireAuth, requireAdmin, async (req, res) => {
   try {
     const [rows] = await db.query(
       `SELECT v.id, v.slug, v.name, v.kind, v.description, v.image_url, v.created_at,
-              (SELECT COUNT(*) FROM products p WHERE p.venue_id = v.id) AS product_count
+              (SELECT COUNT(*)::int FROM products p WHERE p.venue_id = v.id) AS product_count
        FROM venues v
        ORDER BY v.name ASC, v.id ASC`
     );
@@ -164,7 +164,7 @@ router.post("/venues", requireAuth, requireAdmin, async (req, res) => {
     );
     const [rows] = await db.query(
       `SELECT v.id, v.slug, v.name, v.kind, v.description, v.image_url, v.created_at,
-              (SELECT COUNT(*) FROM products p WHERE p.venue_id = v.id) AS product_count
+              (SELECT COUNT(*)::int FROM products p WHERE p.venue_id = v.id) AS product_count
        FROM venues v WHERE v.id = ? LIMIT 1`,
       [ins.insertId]
     );
@@ -247,7 +247,7 @@ router.patch("/venues/:id", requireAuth, requireAdmin, async (req, res) => {
 
     const [rows] = await db.query(
       `SELECT v.id, v.slug, v.name, v.kind, v.description, v.image_url, v.created_at,
-              (SELECT COUNT(*) FROM products p WHERE p.venue_id = v.id) AS product_count
+              (SELECT COUNT(*)::int FROM products p WHERE p.venue_id = v.id) AS product_count
        FROM venues v WHERE v.id = ? LIMIT 1`,
       [id]
     );
@@ -280,7 +280,7 @@ router.delete("/venues/:id", requireAuth, requireAdmin, async (req, res) => {
     return res.status(400).json({ message: "Invalid venue id" });
   }
   try {
-    const [[c]] = await db.query("SELECT COUNT(*) AS n FROM products WHERE venue_id = ?", [id]);
+    const [[c]] = await db.query("SELECT COUNT(*)::int AS n FROM products WHERE venue_id = ?", [id]);
     if (Number(c?.n || 0) > 0) {
       return res.status(409).json({
         message: "Cannot delete a place that still has dishes. Remove or move products first.",
@@ -433,11 +433,11 @@ router.delete("/users/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 
   try {
-    const [[o]] = await db.query("SELECT COUNT(*) AS c FROM orders WHERE user_id = ?", [id]);
+    const [[o]] = await db.query("SELECT COUNT(*)::int AS c FROM orders WHERE user_id = ?", [id]);
     if (Number(o?.c || 0) > 0) {
       return res.status(409).json({ message: "Cannot delete user with existing orders" });
     }
-    const [[d]] = await db.query("SELECT COUNT(*) AS c FROM deliveries WHERE driver_id = ?", [id]);
+    const [[d]] = await db.query("SELECT COUNT(*)::int AS c FROM deliveries WHERE driver_id = ?", [id]);
     if (Number(d?.c || 0) > 0) {
       return res.status(409).json({ message: "Cannot delete user with delivery history; reassign or remove deliveries first" });
     }
@@ -512,7 +512,7 @@ router.post("/products", requireAuth, requireAdmin, async (req, res) => {
     const tagsJson = normalizeTags(req.body);
     const [ins] = await db.query(
       `INSERT INTO products (name, category, tags, price, description, image_url, venue_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, CAST(? AS jsonb), ?, ?, ?, ?)`,
       [name, category, tagsJson, price, description || null, image_url || null, venue_id]
     );
     const [rows] = await db.query(
@@ -605,7 +605,7 @@ router.patch("/products/:id", requireAuth, requireAdmin, async (req, res) => {
       params.push(vid);
     }
     if (tags !== undefined) {
-      updates.push("tags = ?");
+      updates.push("tags = CAST(? AS jsonb)");
       params.push(normalizeTags({ tags }));
     }
 
@@ -651,7 +651,7 @@ router.delete("/products/:id", requireAuth, requireAdmin, async (req, res) => {
     return res.status(400).json({ message: "Invalid product id" });
   }
   try {
-    const [[c]] = await db.query("SELECT COUNT(*) AS n FROM order_items WHERE product_id = ?", [id]);
+    const [[c]] = await db.query("SELECT COUNT(*)::int AS n FROM order_items WHERE product_id = ?", [id]);
     if (Number(c?.n || 0) > 0) {
       return res.status(409).json({ message: "Cannot delete product that appears in past orders" });
     }

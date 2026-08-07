@@ -53,135 +53,199 @@ app.use("/api/admin", adminRouter);
 
 const PORT = Number(process.env.PORT || 5000);
 
+async function ensureEnum(typeName, valuesSql) {
+  await db.query(`
+    DO $$ BEGIN
+      CREATE TYPE ${typeName} AS ENUM (${valuesSql});
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END $$;
+  `);
+}
+
+async function ensureUpdatedAtTrigger(table) {
+  await db.query(`
+    CREATE OR REPLACE FUNCTION set_updated_at()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      NEW.updated_at = CURRENT_TIMESTAMP;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+  `);
+  await db.query(`DROP TRIGGER IF EXISTS trg_${table}_updated_at ON ${table}`);
+  await db.query(`
+    CREATE TRIGGER trg_${table}_updated_at
+      BEFORE UPDATE ON ${table}
+      FOR EACH ROW EXECUTE PROCEDURE set_updated_at()
+  `);
+}
+
+async function columnExists(table, col) {
+  const [rows] = await db.query(
+    `SELECT COUNT(*)::int AS c
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = ? AND column_name = ?`,
+    [table, col]
+  );
+  return Number(rows?.[0]?.c || 0) > 0;
+}
+
+async function ensureCol(table, col, ddl) {
+  if (!(await columnExists(table, col))) {
+    await db.query(ddl);
+  }
+}
+
 app.listen(PORT, async () => {
   try {
     const conn = await db.getConnection();
     await conn.ping();
     conn.release();
-    console.log("MySQL connected ✅");
+    console.log("PostgreSQL connected ✅");
+
+    await ensureEnum("user_role", "'customer', 'driver', 'admin'");
+    await ensureEnum("venue_kind", "'restaurant','hotel','cafe','bakery','other'");
+    await ensureEnum("checkout_source", "'cart','direct'");
+    await ensureEnum(
+      "order_status",
+      "'pending', 'accepted', 'preparing', 'delivering', 'completed', 'cancelled'"
+    );
+    await ensureEnum("delivery_status", "'assigned', 'picked_up', 'in_transit', 'delivered'");
+    await ensureEnum("issue_status", "'open','resolved'");
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        email VARCHAR(255) NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        role user_role NOT NULL DEFAULT 'customer',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_users_email UNIQUE (email)
+      )
+    `);
+    await ensureUpdatedAtTrigger("users");
 
     await db.query(`
       CREATE TABLE IF NOT EXISTS password_resets (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        user_id INT UNSIGNED NOT NULL,
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         token_hash CHAR(64) NOT NULL,
-        expires_at DATETIME NOT NULL,
-        used_at DATETIME NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_password_resets_token (token_hash),
-        KEY idx_password_resets_user (user_id),
-        CONSTRAINT fk_password_resets_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      ) ENGINE=InnoDB;
+        expires_at TIMESTAMPTZ NOT NULL,
+        used_at TIMESTAMPTZ NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_password_resets_token UNIQUE (token_hash)
+      )
+    `);
+    await db.query(`CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id)`);
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS venues (
+        id SERIAL PRIMARY KEY,
+        slug VARCHAR(80) NOT NULL,
+        name VARCHAR(255) NOT NULL,
+        kind venue_kind NOT NULL DEFAULT 'restaurant',
+        description TEXT,
+        image_url VARCHAR(500),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_venues_slug UNIQUE (slug)
+      )
     `);
 
-    // Ensure products table exists and has image_url column.
     await db.query(`
       CREATE TABLE IF NOT EXISTS products (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
         category VARCHAR(100) NOT NULL DEFAULT 'Other',
-        tags JSON,
+        tags JSONB,
         price DECIMAL(10, 2) NOT NULL,
         description TEXT,
         image_url VARCHAR(500),
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-      ) ENGINE=InnoDB;
+        venue_id INTEGER NULL REFERENCES venues(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
     `);
 
-    // Ensure orders + order_items exist (for tracking).
     await db.query(`
       CREATE TABLE IF NOT EXISTS orders (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        user_id INT UNSIGNED NOT NULL,
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         total_price DECIMAL(10, 2) NOT NULL,
         address TEXT NOT NULL,
         full_name VARCHAR(255),
         phone VARCHAR(50),
         notes TEXT,
-        checkout_source ENUM('cart','direct') NOT NULL DEFAULT 'cart',
-        status ENUM('pending', 'accepted', 'preparing', 'delivering', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      ) ENGINE=InnoDB;
+        checkout_source checkout_source NOT NULL DEFAULT 'cart',
+        status order_status NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
     `);
 
     await db.query(`
       CREATE TABLE IF NOT EXISTS order_items (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        order_id INT UNSIGNED NOT NULL,
-        product_id INT UNSIGNED NOT NULL,
-        quantity INT UNSIGNED NOT NULL,
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
         unit_price DECIMAL(10, 2),
         product_name VARCHAR(255),
-        image_url VARCHAR(500),
-        CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-        CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
-      ) ENGINE=InnoDB;
+        image_url VARCHAR(500)
+      )
     `);
 
-    // Ensure deliveries exist (driver module).
     await db.query(`
       CREATE TABLE IF NOT EXISTS deliveries (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        order_id INT UNSIGNED NOT NULL,
-        driver_id INT UNSIGNED NOT NULL,
-        status ENUM('assigned', 'picked_up', 'in_transit', 'delivered') NOT NULL DEFAULT 'assigned',
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        CONSTRAINT fk_deliveries_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-        CONSTRAINT fk_deliveries_driver FOREIGN KEY (driver_id) REFERENCES users(id) ON DELETE CASCADE
-      ) ENGINE=InnoDB;
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        driver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status delivery_status NOT NULL DEFAULT 'assigned',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_deliveries_order_id UNIQUE (order_id)
+      )
     `);
+    await ensureUpdatedAtTrigger("deliveries");
 
-    // One delivery row per order (avoids duplicate driver/customer views).
+    // Deduplicate delivery rows before unique constraint (legacy DBs).
     try {
       await db.query(`
-        DELETE d1 FROM deliveries d1
-        INNER JOIN deliveries d2 ON d1.order_id = d2.order_id AND d1.id > d2.id
+        DELETE FROM deliveries a
+        USING deliveries b
+        WHERE a.order_id = b.order_id AND a.id > b.id
       `);
     } catch {
       /* ignore */
     }
     try {
-      await db.query(`ALTER TABLE deliveries ADD UNIQUE KEY uq_deliveries_order_id (order_id)`);
+      await db.query(`
+        ALTER TABLE deliveries ADD CONSTRAINT uq_deliveries_order_id UNIQUE (order_id)
+      `);
     } catch {
       /* already exists */
     }
 
     await db.query(`
       CREATE TABLE IF NOT EXISTS driver_order_list_hides (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        driver_id INT UNSIGNED NOT NULL,
-        order_id INT UNSIGNED NOT NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_driver_hide_order (driver_id, order_id),
-        CONSTRAINT fk_driver_hide_driver FOREIGN KEY (driver_id) REFERENCES users(id) ON DELETE CASCADE,
-        CONSTRAINT fk_driver_hide_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
-      ) ENGINE=InnoDB;
+        id SERIAL PRIMARY KEY,
+        driver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_driver_hide_order UNIQUE (driver_id, order_id)
+      )
     `);
 
     await db.query(`
       CREATE TABLE IF NOT EXISTS driver_delivery_issues (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        order_id INT UNSIGNED NOT NULL,
-        driver_id INT UNSIGNED NOT NULL,
+        id SERIAL PRIMARY KEY,
+        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        driver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         message TEXT,
-        status ENUM('open','resolved') NOT NULL DEFAULT 'open',
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        CONSTRAINT fk_issue_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
-        CONSTRAINT fk_issue_driver FOREIGN KEY (driver_id) REFERENCES users(id) ON DELETE CASCADE
-      ) ENGINE=InnoDB;
+        status issue_status NOT NULL DEFAULT 'open',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
     `);
-
-    // Ensure newer columns exist (in case schema was created earlier).
-    const ensureCol = async (table, col, ddl) => {
-      const [rows] = await db.query(
-        "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?",
-        [process.env.DB_NAME, table, col]
-      );
-      const exists = Number(rows?.[0]?.c || 0) > 0;
-      if (!exists) await db.query(ddl);
-    };
+    await ensureUpdatedAtTrigger("driver_delivery_issues");
 
     await ensureCol("orders", "full_name", "ALTER TABLE orders ADD COLUMN full_name VARCHAR(255)");
     await ensureCol("orders", "phone", "ALTER TABLE orders ADD COLUMN phone VARCHAR(50)");
@@ -189,70 +253,27 @@ app.listen(PORT, async () => {
     await ensureCol(
       "orders",
       "checkout_source",
-      "ALTER TABLE orders ADD COLUMN checkout_source ENUM('cart','direct') NOT NULL DEFAULT 'cart'"
+      "ALTER TABLE orders ADD COLUMN checkout_source checkout_source NOT NULL DEFAULT 'cart'"
     );
     await ensureCol("order_items", "unit_price", "ALTER TABLE order_items ADD COLUMN unit_price DECIMAL(10, 2)");
     await ensureCol("order_items", "product_name", "ALTER TABLE order_items ADD COLUMN product_name VARCHAR(255)");
     await ensureCol("order_items", "image_url", "ALTER TABLE order_items ADD COLUMN image_url VARCHAR(500)");
-
-    // Ensure products has category column
-    const [catColRows] = await db.query(
-      "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'products' AND COLUMN_NAME = 'category'",
-      [process.env.DB_NAME]
+    await ensureCol(
+      "products",
+      "category",
+      "ALTER TABLE products ADD COLUMN category VARCHAR(100) NOT NULL DEFAULT 'Other'"
     );
-    const hasCategory = Number(catColRows?.[0]?.c || 0) > 0;
-    if (!hasCategory) {
-      await db.query(
-        "ALTER TABLE products ADD COLUMN category VARCHAR(100) NOT NULL DEFAULT 'Other'"
-      );
-    }
-
-    // Ensure products has tags column
-    const [tagsColRows] = await db.query(
-      "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'products' AND COLUMN_NAME = 'tags'",
-      [process.env.DB_NAME]
-    );
-    const hasTags = Number(tagsColRows?.[0]?.c || 0) > 0;
-    if (!hasTags) {
-      await db.query("ALTER TABLE products ADD COLUMN tags JSON");
-    }
-
-    const [colRows] = await db.query(
-      "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'products' AND COLUMN_NAME = 'image_url'",
-      [process.env.DB_NAME]
-    );
-    const hasImageUrl = Number(colRows?.[0]?.c || 0) > 0;
-    if (!hasImageUrl) {
-      await db.query("ALTER TABLE products ADD COLUMN image_url VARCHAR(500)");
-    }
-
-    await db.query(`
-      CREATE TABLE IF NOT EXISTS venues (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        slug VARCHAR(80) NOT NULL,
-        name VARCHAR(255) NOT NULL,
-        kind ENUM('restaurant','hotel','cafe','bakery','other') NOT NULL DEFAULT 'restaurant',
-        description TEXT,
-        image_url VARCHAR(500),
-        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_venues_slug (slug)
-      ) ENGINE=InnoDB;
-    `);
-
-    const [venueIdColRows] = await db.query(
-      "SELECT COUNT(*) AS c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'products' AND COLUMN_NAME = 'venue_id'",
-      [process.env.DB_NAME]
-    );
-    const hasVenueId = Number(venueIdColRows?.[0]?.c || 0) > 0;
-    if (!hasVenueId) {
-      await db.query("ALTER TABLE products ADD COLUMN venue_id INT UNSIGNED NULL");
-      try {
-        await db.query(
-          "ALTER TABLE products ADD CONSTRAINT fk_products_venue FOREIGN KEY (venue_id) REFERENCES venues(id) ON DELETE SET NULL"
-        );
-      } catch {
-        /* constraint may already exist */
-      }
+    await ensureCol("products", "tags", "ALTER TABLE products ADD COLUMN tags JSONB");
+    await ensureCol("products", "image_url", "ALTER TABLE products ADD COLUMN image_url VARCHAR(500)");
+    await ensureCol("products", "venue_id", "ALTER TABLE products ADD COLUMN venue_id INTEGER NULL");
+    try {
+      await db.query(`
+        ALTER TABLE products
+        ADD CONSTRAINT fk_products_venue
+        FOREIGN KEY (venue_id) REFERENCES venues(id) ON DELETE SET NULL
+      `);
+    } catch {
+      /* may already exist */
     }
 
     const desiredVenues = [
@@ -292,8 +313,13 @@ app.listen(PORT, async () => {
 
     for (const v of desiredVenues) {
       await db.query(
-        `INSERT INTO venues (slug, name, kind, description, image_url) VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), kind = VALUES(kind), description = VALUES(description), image_url = VALUES(image_url)`,
+        `INSERT INTO venues (slug, name, kind, description, image_url)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (slug) DO UPDATE SET
+           name = EXCLUDED.name,
+           kind = EXCLUDED.kind,
+           description = EXCLUDED.description,
+           image_url = EXCLUDED.image_url`,
         [v.slug, v.name, v.kind, v.description, v.image_url]
       );
     }
@@ -301,7 +327,6 @@ app.listen(PORT, async () => {
     const [venueRows] = await db.query("SELECT id, slug FROM venues");
     const slugToVenueId = Object.fromEntries(venueRows.map((row) => [row.slug, row.id]));
 
-    // Seed foods if empty (Option A: images as URLs). Each item belongs to a local venue (restaurant / hotel / café).
     const desiredProducts = [
       {
         name: "Burger",
@@ -477,35 +502,19 @@ app.listen(PORT, async () => {
 
     for (const p of desiredProducts) {
       const venueId = slugToVenueId[p.venueSlug] ?? null;
-      const [existing] = await db.query(
-        "SELECT id FROM products WHERE name = ? LIMIT 1",
-        [p.name]
-      );
+      const [existing] = await db.query("SELECT id FROM products WHERE name = ? LIMIT 1", [p.name]);
       if (existing.length === 0) {
         await db.query(
-          "INSERT INTO products (name, category, tags, price, description, image_url, venue_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          [
-            p.name,
-            p.category,
-            JSON.stringify(p.tags),
-            p.price,
-            p.description,
-            p.image_url,
-            venueId,
-          ]
+          `INSERT INTO products (name, category, tags, price, description, image_url, venue_id)
+           VALUES (?, ?, CAST(? AS jsonb), ?, ?, ?, ?)`,
+          [p.name, p.category, JSON.stringify(p.tags), p.price, p.description, p.image_url, venueId]
         );
       } else {
         await db.query(
-          "UPDATE products SET category = ?, tags = ?, price = ?, description = ?, image_url = ?, venue_id = ? WHERE name = ?",
-          [
-            p.category,
-            JSON.stringify(p.tags),
-            p.price,
-            p.description,
-            p.image_url,
-            venueId,
-            p.name,
-          ]
+          `UPDATE products
+           SET category = ?, tags = CAST(? AS jsonb), price = ?, description = ?, image_url = ?, venue_id = ?
+           WHERE name = ?`,
+          [p.category, JSON.stringify(p.tags), p.price, p.description, p.image_url, venueId, p.name]
         );
       }
     }

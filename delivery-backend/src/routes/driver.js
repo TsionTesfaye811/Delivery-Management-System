@@ -34,10 +34,9 @@ router.get("/orders/available", requireAuth, requireDriver, async (req, res) => 
             SELECT SUM(oi.quantity) FROM order_items oi WHERE oi.order_id = o.id
           ), 0) AS items_count,
           (
-            SELECT GROUP_CONCAT(
-              CONCAT(COALESCE(oi.product_name, 'Item'), ' × ', oi.quantity)
-              ORDER BY oi.id
-              SEPARATOR ' · '
+            SELECT string_agg(
+              COALESCE(oi.product_name, 'Item') || ' × ' || oi.quantity::text,
+              ' · ' ORDER BY oi.id
             )
             FROM order_items oi
             WHERE oi.order_id = o.id
@@ -172,7 +171,8 @@ router.post("/orders/:id/hide-from-list", requireAuth, requireDriver, async (req
     }
 
     await db.query(
-      "INSERT INTO driver_order_list_hides (driver_id, order_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE order_id = order_id",
+      `INSERT INTO driver_order_list_hides (driver_id, order_id) VALUES (?, ?)
+       ON CONFLICT (driver_id, order_id) DO NOTHING`,
       [driverId, orderId]
     );
     return res.json({ ok: true });
@@ -323,10 +323,9 @@ router.get("/deliveries", requireAuth, requireDriver, async (req, res) => {
                 SELECT SUM(oi.quantity) FROM order_items oi WHERE oi.order_id = o.id
               ), 0) AS items_count,
               (
-                SELECT GROUP_CONCAT(
-                  CONCAT(COALESCE(oi.product_name, 'Item'), ' × ', oi.quantity)
-                  ORDER BY oi.id
-                  SEPARATOR ' · '
+                SELECT string_agg(
+                  COALESCE(oi.product_name, 'Item') || ' × ' || oi.quantity::text,
+                  ' · ' ORDER BY oi.id
                 )
                 FROM order_items oi
                 WHERE oi.order_id = o.id

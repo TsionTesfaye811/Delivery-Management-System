@@ -1,6 +1,6 @@
 /**
- * Deletes all orders (order_items + deliveries cascade), resets order-related AUTO_INCREMENT.
- * Usage: from delivery-backend folder: node scripts/clear-order-history.js
+ * Deletes all orders (order_items + deliveries cascade) and resets related sequences.
+ * Usage: from delivery-backend folder: npm run clear-orders
  */
 import "dotenv/config";
 import db from "../src/config/db.js";
@@ -10,9 +10,11 @@ async function main() {
   try {
     await conn.beginTransaction();
     await conn.query("DELETE FROM orders");
-    await conn.query("ALTER TABLE orders AUTO_INCREMENT = 1");
-    await conn.query("ALTER TABLE order_items AUTO_INCREMENT = 1");
-    await conn.query("ALTER TABLE deliveries AUTO_INCREMENT = 1");
+    await conn.query("ALTER SEQUENCE IF EXISTS orders_id_seq RESTART WITH 1");
+    await conn.query("ALTER SEQUENCE IF EXISTS order_items_id_seq RESTART WITH 1");
+    await conn.query("ALTER SEQUENCE IF EXISTS deliveries_id_seq RESTART WITH 1");
+    await conn.query("ALTER SEQUENCE IF EXISTS driver_order_list_hides_id_seq RESTART WITH 1");
+    await conn.query("ALTER SEQUENCE IF EXISTS driver_delivery_issues_id_seq RESTART WITH 1");
     await conn.commit();
     console.log("OK: All order history cleared (orders, order_items, deliveries).");
   } catch (e) {

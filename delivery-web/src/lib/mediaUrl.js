@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_BASE = import.meta.env.VITE_API_URL || "https://delivery-management-system-lukx.onrender.com";
 
 /**
  * Resolves stored image_url for <img src>: absolute http(s) URLs pass through;
